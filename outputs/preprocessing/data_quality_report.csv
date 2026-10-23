@@ -1,0 +1,17 @@
+Category,Metric,Value,Percentage
+Shape,Total rows,3,
+Shape,Total columns,13,
+Missing values,Missing in InvoiceNo,0,0.0
+Missing values,Missing in StockCode,0,0.0
+Missing values,Missing in Description,0,0.0
+Missing values,Missing in Quantity,0,0.0
+Missing values,Missing in InvoiceDate,0,0.0
+Missing values,Missing in UnitPrice,0,0.0
+Missing values,Missing in CustomerID,0,0.0
+Missing values,Missing in Country,0,0.0
+Duplicates,Completely duplicated rows,0,
+Rule violations,Cancelled transactions (InvoiceNo starts with C),0,0.0
+Rule violations,Quantity <= 0 (or not numeric),0,
+Rule violations,UnitPrice <= 0 (or not numeric),0,
+Rule violations,Whitespace-only descriptions,0,
+Rule violations,Invalid invoice dates,0,

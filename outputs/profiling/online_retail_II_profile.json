@@ -1,0 +1,458 @@
+{
+  "metadata": {
+    "generated_at": "2026-10-23T20:10:12.301422",
+    "file_info": {
+      "filename": "online_retail_II.xlsx",
+      "file_path": "data\\raw\\online_retail_II.xlsx",
+      "extension": ".xlsx",
+      "size_bytes": 45622278,
+      "size_formatted": "43.51 MB",
+      "is_excel": true,
+      "sheet_names": [
+        "Year 2009-2010",
+        "Year 2010-2011"
+      ],
+      "total_rows": 10000,
+      "total_columns": 8,
+      "column_names": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "is_sampled": true
+    },
+    "profiler_version": "1.0.0"
+  },
+  "schema_mapping": {
+    "mapped_columns": {
+      "stock_code": "StockCode",
+      "description": "Description",
+      "quantity": "Quantity",
+      "invoice_date": "InvoiceDate",
+      "customer_id": "Customer ID",
+      "country": "Country",
+      "invoice_no": "Invoice",
+      "unit_price": "Price"
+    },
+    "reverse_mapping": {
+      "StockCode": "stock_code",
+      "Description": "description",
+      "Quantity": "quantity",
+      "InvoiceDate": "invoice_date",
+      "Customer ID": "customer_id",
+      "Country": "country",
+      "Invoice": "invoice_no",
+      "Price": "unit_price"
+    },
+    "missing_required": [],
+    "missing_extended": [
+      "total_revenue",
+      "year",
+      "month",
+      "month_name",
+      "quarter",
+      "day",
+      "day_of_week",
+      "hour",
+      "year_month"
+    ],
+    "unmapped_columns": [],
+    "mapping_confidence": {
+      "stock_code": 1.0,
+      "description": 1.0,
+      "quantity": 1.0,
+      "invoice_date": 1.0,
+      "customer_id": 1.0,
+      "country": 1.0,
+      "invoice_no": 0.95,
+      "unit_price": 0.95
+    },
+    "is_canonical": true
+  },
+  "column_profiles": {
+    "Invoice": {
+      "source_column": "Invoice",
+      "canonical_mapped_field": "invoice_no",
+      "dtype": "object",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 458,
+      "sample_values": [
+        "489434",
+        "489434",
+        "489434"
+      ]
+    },
+    "StockCode": {
+      "source_column": "StockCode",
+      "canonical_mapped_field": "stock_code",
+      "dtype": "object",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 2129,
+      "sample_values": [
+        "85048",
+        "79323P",
+        "79323W"
+      ]
+    },
+    "Description": {
+      "source_column": "Description",
+      "canonical_mapped_field": "description",
+      "dtype": "object",
+      "total_count": 10000,
+      "missing_count": 16,
+      "missing_pct": 0.16,
+      "unique_count": 2113,
+      "sample_values": [
+        "15CM CHRISTMAS GLASS BALL 20 LIGHTS",
+        "PINK CHERRY LIGHTS",
+        " WHITE CHERRY LIGHTS"
+      ]
+    },
+    "Quantity": {
+      "source_column": "Quantity",
+      "canonical_mapped_field": "quantity",
+      "dtype": "int64",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 122,
+      "sample_values": [
+        "12",
+        "12",
+        "12"
+      ],
+      "numeric_stats": {
+        "min": -1043.0,
+        "max": 5184.0,
+        "mean": 10.2655,
+        "median": 3.0,
+        "std": 97.878,
+        "q1": 1.0,
+        "q3": 8.0,
+        "iqr": 7.0,
+        "non_positive_count": 193
+      }
+    },
+    "InvoiceDate": {
+      "source_column": "InvoiceDate",
+      "canonical_mapped_field": "invoice_date",
+      "dtype": "datetime64[ns]",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 402,
+      "sample_values": [
+        "2009-12-01 07:45:00",
+        "2009-12-01 07:45:00",
+        "2009-12-01 07:45:00"
+      ]
+    },
+    "Price": {
+      "source_column": "Price",
+      "canonical_mapped_field": "unit_price",
+      "dtype": "float64",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 185,
+      "sample_values": [
+        "6.95",
+        "6.75",
+        "6.75"
+      ],
+      "numeric_stats": {
+        "min": 0.0,
+        "max": 1998.49,
+        "mean": 4.4306,
+        "median": 2.57,
+        "std": 26.528,
+        "q1": 1.25,
+        "q3": 4.95,
+        "iqr": 3.7,
+        "non_positive_count": 28
+      }
+    },
+    "Customer ID": {
+      "source_column": "Customer ID",
+      "canonical_mapped_field": "customer_id",
+      "dtype": "object",
+      "total_count": 10000,
+      "missing_count": 2805,
+      "missing_pct": 28.05,
+      "unique_count": 321,
+      "sample_values": [
+        "13085",
+        "13085",
+        "13085"
+      ]
+    },
+    "Country": {
+      "source_column": "Country",
+      "canonical_mapped_field": "country",
+      "dtype": "object",
+      "total_count": 10000,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 15,
+      "sample_values": [
+        "United Kingdom",
+        "United Kingdom",
+        "United Kingdom"
+      ]
+    }
+  },
+  "quality_metrics": {
+    "total_rows": 10000,
+    "total_columns": 8,
+    "exact_duplicate_rows": 94,
+    "exact_duplicate_pct": 0.94,
+    "missing_customer_id_count": 2805,
+    "missing_customer_id_pct": 28.05,
+    "unique_customers": 321,
+    "unique_invoices": 458,
+    "cancellation_rows": 175,
+    "cancellation_pct": 1.75,
+    "cancellation_unique_invoices": 68,
+    "multi_item_invoices": 363,
+    "single_item_invoices": 95,
+    "multi_item_invoice_pct": 79.2576,
+    "avg_distinct_items_per_invoice": 21.44,
+    "unique_stock_codes": 2129,
+    "service_code_rows": 35,
+    "service_code_pct": 0.35,
+    "unique_descriptions": 2113,
+    "missing_description_count": 16,
+    "missing_description_pct": 0.16,
+    "unique_countries": 15,
+    "top_country": "United Kingdom",
+    "invalid_numeric_quantity": 0,
+    "non_positive_quantity_count": 193,
+    "non_positive_quantity_pct": 1.93,
+    "quantity_min": -1043.0,
+    "quantity_max": 5184.0,
+    "quantity_mean": 10.27,
+    "quantity_median": 3.0,
+    "total_quantity_sum": 102655.0,
+    "invalid_numeric_unit_price": 0,
+    "non_positive_unit_price_count": 28,
+    "non_positive_unit_price_pct": 0.28,
+    "unit_price_min": 0.0,
+    "unit_price_max": 1998.49,
+    "unit_price_mean": 4.4306,
+    "unit_price_median": 2.57,
+    "calculated_gross_revenue": 193145.08,
+    "revenue_mismatch_count": 0,
+    "revenue_mismatch_pct": 0.0,
+    "invalid_dates_count": 0,
+    "min_date": "2009-12-01T07:45:00",
+    "max_date": "2009-12-04T09:43:00",
+    "date_span_days": 3,
+    "date_span_months": 0.1
+  },
+  "suitability_assessments": {
+    "preprocessing_and_data_quality": {
+      "status": "SUPPORTED",
+      "summary": "Fully supported. Dataset contains necessary identifiers, timestamps, and measures for standard 11-step retail cleaning.",
+      "prerequisites_met": [
+        "Mapped field 'invoice_no' to column 'Invoice'",
+        "Mapped field 'stock_code' to column 'StockCode'",
+        "Mapped field 'description' to column 'Description'",
+        "Mapped field 'quantity' to column 'Quantity'",
+        "Mapped field 'invoice_date' to column 'InvoiceDate'",
+        "Mapped field 'unit_price' to column 'Price'",
+        "Mapped field 'customer_id' to column 'Customer ID'",
+        "Mapped field 'country' to column 'Country'"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "High proportion of missing customer IDs (28.05%). Cleaning pipeline must drop or quarantine these rows before customer-level analytics."
+      ],
+      "recommendations": [
+        "Identified 175 cancellation rows (e.g. invoice starting with 'C'). Cleaning must exclude them to prevent distorting net revenue.",
+        "Identified 193 non-positive quantity records (<= 0). Must be filtered during preprocessing.",
+        "Identified 28 non-positive price records (bad-debt adjustments, gifts, errors). Must be excluded from revenue calculations."
+      ]
+    },
+    "exploratory_data_analysis": {
+      "status": "SUPPORTED",
+      "summary": "Supported: Can compute monthly revenue trends, volume distributions, weekday seasonality, and geographic breakdowns.",
+      "prerequisites_met": [
+        "Field 'invoice_date' is available",
+        "Field 'quantity' is available",
+        "Field 'unit_price' is available",
+        "Field 'country' available for geographic segmentation."
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Raw data contains cancellations and negative values. If EDA is executed on raw uncleaned data, total revenue will be overstated or distorted by uncompleted transactions."
+      ],
+      "recommendations": [
+        "Execute EDA on cleaned dataset or explicitly document return exclusion."
+      ]
+    },
+    "product_frequency_and_sales": {
+      "status": "SUPPORTED",
+      "summary": "Supported: Can evaluate top products by revenue, unit volume, and transaction frequency.",
+      "prerequisites_met": [
+        "Field 'stock_code' is available",
+        "Field 'quantity' is available",
+        "Field 'unit_price' is available"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Detected 35 service/postage/manual entries (e.g. POST, MANUAL, D, M). These should be separated from physical merchandise in product rankings."
+      ],
+      "recommendations": [
+        "Apply service SKU filters when ranking top retail merchandise."
+      ]
+    },
+    "customer_rfm_segmentation": {
+      "status": "SUPPORTED",
+      "summary": "Supported: 321 distinct customers available for Recency, Frequency, and Monetary clustering.",
+      "prerequisites_met": [
+        "Field 'customer_id' is available",
+        "Field 'invoice_no' is available",
+        "Field 'invoice_date' is available",
+        "Field 'quantity' is available",
+        "Field 'unit_price' is available"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Date span is short (3 days). RFM recency resolution improves with at least 180-365 days of transactions.",
+        "Monetary value in retail follows a heavy right-skewed distribution. Log-scaling (log1p) and standard scaling are required before K-Means clustering."
+      ],
+      "recommendations": [
+        "Drop records without customer_id before constructing RFM aggregates."
+      ]
+    },
+    "repeat_purchase_prediction": {
+      "status": "UNSUPPORTED",
+      "summary": "Unsupported: Insufficient longitudinal observation span (3 days). At least 120 days needed to form historical feature windows plus 30-day target window.",
+      "prerequisites_met": [
+        "Field 'customer_id' is available",
+        "Field 'invoice_no' is available",
+        "Field 'invoice_date' is available"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "CRITICAL DATA LEAKAGE RISK: All features (recency, lifetime spend, 90-day activity) must be calculated strictly BEFORE the snapshot cutoff date. Future transactions must only be used to derive the binary 30-day target.",
+        "Random train/test splitting across time causes look-ahead leakage. Temporal splitting (train on earlier cutoffs, test on later cutoffs) is required."
+      ],
+      "recommendations": [
+        "Form temporal snapshot cutoffs (e.g., monthly) and evaluate class imbalance (majority class baseline) before training Logistic Regression and Random Forest."
+      ]
+    },
+    "market_basket_analysis_apriori": {
+      "status": "SUPPORTED",
+      "summary": "Supported: 79.3% of invoices contain 2 or more distinct SKUs, enabling robust Apriori association rule discovery.",
+      "prerequisites_met": [
+        "Field 'invoice_no' is available",
+        "Field 'stock_code' is available"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Service codes like POSTAGE, MANUAL, and AMAZONFEE exist in dataset. If not filtered, they will artificially appear as top association antecedents/consequents.",
+        "Association does not imply causation. High lift indicates statistical co-occurrence, not customer inducement."
+      ],
+      "recommendations": [
+        "Exclude non-product service SKUs and remove single-item baskets before building binary basket matrix."
+      ]
+    },
+    "star_schema_warehousing": {
+      "status": "SUPPORTED",
+      "summary": "Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales).",
+      "prerequisites_met": [
+        "Warehouse element 'dim_date' supported",
+        "Warehouse element 'dim_product' supported",
+        "Warehouse element 'dim_customer' supported",
+        "Warehouse element 'dim_geography' supported",
+        "Warehouse element 'fact_sales' supported"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Enforce grain at 1 line-item per transaction. Generate surrogate integer keys for dimensions to isolate operational ID shifts.",
+        "Use PostgreSQL NUMERIC types for monetary fields (unit_price, total_revenue) to prevent floating-point rounding errors."
+      ]
+    },
+    "olap_multidimensional_analysis": {
+      "status": "SUPPORTED",
+      "summary": "Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography.",
+      "prerequisites_met": [
+        "Field 'invoice_date' is available for OLAP",
+        "Field 'stock_code' is available for OLAP",
+        "Field 'country' is available for OLAP",
+        "Field 'quantity' is available for OLAP",
+        "Field 'unit_price' is available for OLAP"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day, hour) from invoice_date to enable hierarchical roll-up and drill-down.",
+        "Implement server-side SQL aggregation (GROUPING SETS / CUBE) to compute OLAP cells safely on Supabase PostgreSQL."
+      ]
+    }
+  },
+  "sample_records": [
+    {
+      "Invoice": "489434",
+      "StockCode": "85048",
+      "Description": "15CM CHRISTMAS GLASS BALL 20 LIGHTS",
+      "Quantity": 12,
+      "InvoiceDate": "2009-12-01T07:45:00",
+      "Price": 6.95,
+      "Customer ID": "13085",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "489434",
+      "StockCode": "79323P",
+      "Description": "PINK CHERRY LIGHTS",
+      "Quantity": 12,
+      "InvoiceDate": "2009-12-01T07:45:00",
+      "Price": 6.75,
+      "Customer ID": "13085",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "489434",
+      "StockCode": "79323W",
+      "Description": " WHITE CHERRY LIGHTS",
+      "Quantity": 12,
+      "InvoiceDate": "2009-12-01T07:45:00",
+      "Price": 6.75,
+      "Customer ID": "13085",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "489434",
+      "StockCode": "22041",
+      "Description": "RECORD FRAME 7\" SINGLE SIZE ",
+      "Quantity": 48,
+      "InvoiceDate": "2009-12-01T07:45:00",
+      "Price": 2.1,
+      "Customer ID": "13085",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "489434",
+      "StockCode": "21232",
+      "Description": "STRAWBERRY CERAMIC TRINKET BOX",
+      "Quantity": 24,
+      "InvoiceDate": "2009-12-01T07:45:00",
+      "Price": 1.25,
+      "Customer ID": "13085",
+      "Country": "United Kingdom"
+    }
+  ],
+  "readable_summary": "# Retail Dataset Profiling & Analytical Suitability Assessment\n\n**File:** `online_retail_II.xlsx` (43.51 MB)  \n**Total Records Profiled:** 10,000 rows | **Total Columns:** 8  \n**Excel Sheets:** ['Year 2009-2010', 'Year 2010-2011']  \n\n---\n\n## 1. Canonical Schema Mapping\n\n| Canonical Field | Source Column | Status | Confidence |\n| :--- | :--- | :--- | :--- |\n| `invoice_no` | `Invoice` | \u2705 Mapped | 95% |\n| `stock_code` | `StockCode` | \u2705 Mapped | 100% |\n| `description` | `Description` | \u2705 Mapped | 100% |\n| `quantity` | `Quantity` | \u2705 Mapped | 100% |\n| `invoice_date` | `InvoiceDate` | \u2705 Mapped | 100% |\n| `unit_price` | `Price` | \u2705 Mapped | 95% |\n| `customer_id` | `Customer ID` | \u2705 Mapped | 100% |\n| `country` | `Country` | \u2705 Mapped | 100% |\n\n**Unmapped Source Columns:** None  \n\n---\n\n## 2. Data Quality & Distribution Metrics\n\n- **Unique Invoices:** 458 (Multi-item baskets: 79.3%)\n- **Unique Customers:** 321 (Missing Customer IDs: 2,805 / 28.05%)\n- **Unique Products / SKUs:** 2,129 (Service / postage items: 35)\n- **Cancellations ('C' prefix):** 175 rows (1.75%)\n- **Non-Positive Quantities:** 193 rows (1.93%)\n- **Non-Positive Unit Prices:** 28 rows (0.28%)\n- **Exact Duplicate Rows:** 94 rows (0.94%)\n- **Date Range:** 2009-12-01T07:45:00 to 2009-12-04T09:43:00 (3 days / 0.1 months)\n\n---\n\n## 3. Analytical Workload Suitability Assessments\n\n| Analytical Workload | Status | Assessment Summary |\n| :--- | :--- | :--- |\n| **Preprocessing And Data Quality** | \ud83d\udfe2 SUPPORTED | Fully supported. Dataset contains necessary identifiers, timestamps, and measures for standard 11-step retail cleaning. |\n| **Exploratory Data Analysis** | \ud83d\udfe2 SUPPORTED | Supported: Can compute monthly revenue trends, volume distributions, weekday seasonality, and geographic breakdowns. |\n| **Product Frequency And Sales** | \ud83d\udfe2 SUPPORTED | Supported: Can evaluate top products by revenue, unit volume, and transaction frequency. |\n| **Customer Rfm Segmentation** | \ud83d\udfe2 SUPPORTED | Supported: 321 distinct customers available for Recency, Frequency, and Monetary clustering. |\n| **Repeat Purchase Prediction** | \ud83d\udd34 UNSUPPORTED | Unsupported: Insufficient longitudinal observation span (3 days). At least 120 days needed to form historical feature windows plus 30-day target window. |\n| **Market Basket Analysis Apriori** | \ud83d\udfe2 SUPPORTED | Supported: 79.3% of invoices contain 2 or more distinct SKUs, enabling robust Apriori association rule discovery. |\n| **Star Schema Warehousing** | \ud83d\udfe2 SUPPORTED | Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales). |\n| **Olap Multidimensional Analysis** | \ud83d\udfe2 SUPPORTED | Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography. |\n\n### Key Analytical Risks & Leakage Guardrails\n\n- **Preprocessing And Data Quality:**\n  - \u26a0\ufe0f High proportion of missing customer IDs (28.05%). Cleaning pipeline must drop or quarantine these rows before customer-level analytics.\n- **Exploratory Data Analysis:**\n  - \u26a0\ufe0f Raw data contains cancellations and negative values. If EDA is executed on raw uncleaned data, total revenue will be overstated or distorted by uncompleted transactions.\n- **Product Frequency And Sales:**\n  - \u26a0\ufe0f Detected 35 service/postage/manual entries (e.g. POST, MANUAL, D, M). These should be separated from physical merchandise in product rankings.\n- **Customer Rfm Segmentation:**\n  - \u26a0\ufe0f Date span is short (3 days). RFM recency resolution improves with at least 180-365 days of transactions.\n  - \u26a0\ufe0f Monetary value in retail follows a heavy right-skewed distribution. Log-scaling (log1p) and standard scaling are required before K-Means clustering.\n- **Repeat Purchase Prediction:**\n  - \u26a0\ufe0f CRITICAL DATA LEAKAGE RISK: All features (recency, lifetime spend, 90-day activity) must be calculated strictly BEFORE the snapshot cutoff date. Future transactions must only be used to derive the binary 30-day target.\n  - \u26a0\ufe0f Random train/test splitting across time causes look-ahead leakage. Temporal splitting (train on earlier cutoffs, test on later cutoffs) is required.\n- **Market Basket Analysis Apriori:**\n  - \u26a0\ufe0f Service codes like POSTAGE, MANUAL, and AMAZONFEE exist in dataset. If not filtered, they will artificially appear as top association antecedents/consequents.\n  - \u26a0\ufe0f Association does not imply causation. High lift indicates statistical co-occurrence, not customer inducement."
+}

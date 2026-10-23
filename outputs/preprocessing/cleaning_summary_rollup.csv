@@ -1,0 +1,9 @@
+Operation,Rows Before,Rows Removed,Rows After
+Original Dataset,3,0,3
+Missing Value Handling,3,0,3
+Cancellation Removal,3,0,3
+Invalid Quantity Removal,3,0,3
+Invalid Price Removal,3,0,3
+Duplicate Removal,3,0,3
+Invalid Date Removal,3,0,3
+Final Cleaned Dataset,3,0,3

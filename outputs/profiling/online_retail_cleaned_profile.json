@@ -1,0 +1,1767 @@
+{
+  "metadata": {
+    "generated_at": "2026-10-23T21:23:59.787823",
+    "file_info": {
+      "filename": "online_retail_cleaned.csv",
+      "file_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\processed\\online_retail_cleaned.csv",
+      "extension": ".csv",
+      "size_bytes": 102659251,
+      "size_formatted": "97.90 MB",
+      "is_excel": false,
+      "sheet_names": [],
+      "encoding": "utf-8",
+      "total_rows": 779425,
+      "total_columns": 17,
+      "column_names": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "is_sampled": false
+    },
+    "profiler_version": "1.0.0"
+  },
+  "schema_mapping": {
+    "mapped_columns": {
+      "invoice_no": "invoice_no",
+      "stock_code": "stock_code",
+      "description": "description",
+      "quantity": "quantity",
+      "invoice_date": "invoice_date",
+      "unit_price": "unit_price",
+      "customer_id": "customer_id",
+      "country": "country",
+      "total_revenue": "total_revenue",
+      "year": "year",
+      "month": "month",
+      "month_name": "month_name",
+      "quarter": "quarter",
+      "day": "day",
+      "day_of_week": "day_of_week",
+      "hour": "hour",
+      "year_month": "year_month"
+    },
+    "reverse_mapping": {
+      "invoice_no": "invoice_no",
+      "stock_code": "stock_code",
+      "description": "description",
+      "quantity": "quantity",
+      "invoice_date": "invoice_date",
+      "unit_price": "unit_price",
+      "customer_id": "customer_id",
+      "country": "country",
+      "total_revenue": "total_revenue",
+      "year": "year",
+      "month": "month",
+      "month_name": "month_name",
+      "quarter": "quarter",
+      "day": "day",
+      "day_of_week": "day_of_week",
+      "hour": "hour",
+      "year_month": "year_month"
+    },
+    "missing_required": [],
+    "missing_extended": [
+      "category",
+      "city"
+    ],
+    "unmapped_columns": [],
+    "mapping_confidence": {
+      "invoice_no": 1.0,
+      "stock_code": 1.0,
+      "description": 1.0,
+      "quantity": 1.0,
+      "invoice_date": 1.0,
+      "unit_price": 1.0,
+      "customer_id": 1.0,
+      "country": 1.0,
+      "total_revenue": 1.0,
+      "year": 1.0,
+      "month": 1.0,
+      "month_name": 1.0,
+      "quarter": 1.0,
+      "day": 1.0,
+      "day_of_week": 1.0,
+      "hour": 1.0,
+      "year_month": 1.0
+    },
+    "is_canonical": true
+  },
+  "inferred_roles": {
+    "invoice_no": {
+      "suggested_role": "transaction_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 36969,
+      "missing_pct": 0.0
+    },
+    "stock_code": {
+      "suggested_role": "product_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches product SKU or catalog identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 4631,
+      "missing_pct": 0.0
+    },
+    "description": {
+      "suggested_role": "categorical_dimension",
+      "confidence": 0.7,
+      "reasoning": "Low cardinality discrete categorical feature (5241 unique classes).",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 5241,
+      "missing_pct": 0.0
+    },
+    "quantity": {
+      "suggested_role": "quantity_measure",
+      "confidence": 0.9,
+      "reasoning": "Numeric measure representing item or physical counts.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 437,
+      "missing_pct": 0.0
+    },
+    "invoice_date": {
+      "suggested_role": "transaction_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 34585,
+      "missing_pct": 0.0
+    },
+    "unit_price": {
+      "suggested_role": "monetary_measure",
+      "confidence": 0.9,
+      "reasoning": "Numeric values with monetary or financial header keywords.",
+      "data_type": "float64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 665,
+      "missing_pct": 0.0
+    },
+    "customer_id": {
+      "suggested_role": "customer_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches customer account identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 5878,
+      "missing_pct": 0.0
+    },
+    "country": {
+      "suggested_role": "geographic_dimension",
+      "confidence": 0.88,
+      "reasoning": "Header and categorical values indicate geographic location.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 41,
+      "missing_pct": 0.0
+    },
+    "total_revenue": {
+      "suggested_role": "monetary_measure",
+      "confidence": 0.9,
+      "reasoning": "Numeric values with monetary or financial header keywords.",
+      "data_type": "float64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 3574,
+      "missing_pct": 0.0
+    },
+    "year": {
+      "suggested_role": "timestamp",
+      "confidence": 0.92,
+      "reasoning": "Temporal format detected (date/time/timestamp).",
+      "data_type": "datetime",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 3,
+      "missing_pct": 0.0
+    },
+    "month": {
+      "suggested_role": "continuous_numeric",
+      "confidence": 0.75,
+      "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 12,
+      "missing_pct": 0.0
+    },
+    "month_name": {
+      "suggested_role": "categorical_dimension",
+      "confidence": 0.7,
+      "reasoning": "Low cardinality discrete categorical feature (12 unique classes).",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 12,
+      "missing_pct": 0.0
+    },
+    "quarter": {
+      "suggested_role": "continuous_numeric",
+      "confidence": 0.75,
+      "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 4,
+      "missing_pct": 0.0
+    },
+    "day": {
+      "suggested_role": "potential_target",
+      "confidence": 0.8,
+      "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 31,
+      "missing_pct": 0.0
+    },
+    "day_of_week": {
+      "suggested_role": "categorical_dimension",
+      "confidence": 0.7,
+      "reasoning": "Low cardinality discrete categorical feature (7 unique classes).",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 7,
+      "missing_pct": 0.0
+    },
+    "hour": {
+      "suggested_role": "continuous_numeric",
+      "confidence": 0.75,
+      "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 15,
+      "missing_pct": 0.0
+    },
+    "year_month": {
+      "suggested_role": "timestamp",
+      "confidence": 0.92,
+      "reasoning": "Temporal format detected (date/time/timestamp).",
+      "data_type": "datetime",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 25,
+      "missing_pct": 0.0
+    }
+  },
+  "column_profiles": {
+    "invoice_no": {
+      "source_column": "invoice_no",
+      "canonical_mapped_field": "invoice_no",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 36969,
+      "sample_values": [
+        "489434",
+        "489434",
+        "489434"
+      ]
+    },
+    "stock_code": {
+      "source_column": "stock_code",
+      "canonical_mapped_field": "stock_code",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 4631,
+      "sample_values": [
+        "85048",
+        "79323P",
+        "79323W"
+      ]
+    },
+    "description": {
+      "source_column": "description",
+      "canonical_mapped_field": "description",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 5241,
+      "sample_values": [
+        "15CM CHRISTMAS GLASS BALL 20 LIGHTS",
+        "PINK CHERRY LIGHTS",
+        "WHITE CHERRY LIGHTS"
+      ]
+    },
+    "quantity": {
+      "source_column": "quantity",
+      "canonical_mapped_field": "quantity",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 437,
+      "sample_values": [
+        "12",
+        "12",
+        "12"
+      ],
+      "numeric_stats": {
+        "min": 1.0,
+        "max": 80995.0,
+        "mean": 13.4894,
+        "median": 6.0,
+        "std": 145.8558,
+        "q1": 2.0,
+        "q3": 12.0,
+        "iqr": 10.0,
+        "non_positive_count": 0
+      }
+    },
+    "invoice_date": {
+      "source_column": "invoice_date",
+      "canonical_mapped_field": "invoice_date",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 34585,
+      "sample_values": [
+        "2009-12-01 07:45:00",
+        "2009-12-01 07:45:00",
+        "2009-12-01 07:45:00"
+      ]
+    },
+    "unit_price": {
+      "source_column": "unit_price",
+      "canonical_mapped_field": "unit_price",
+      "dtype": "float64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 665,
+      "sample_values": [
+        "6.95",
+        "6.75",
+        "6.75"
+      ],
+      "numeric_stats": {
+        "min": 0.001,
+        "max": 10953.5,
+        "mean": 3.2185,
+        "median": 1.95,
+        "std": 29.6761,
+        "q1": 1.25,
+        "q3": 3.75,
+        "iqr": 2.5,
+        "non_positive_count": 0
+      }
+    },
+    "customer_id": {
+      "source_column": "customer_id",
+      "canonical_mapped_field": "customer_id",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 5878,
+      "sample_values": [
+        "13085",
+        "13085",
+        "13085"
+      ]
+    },
+    "country": {
+      "source_column": "country",
+      "canonical_mapped_field": "country",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 41,
+      "sample_values": [
+        "United Kingdom",
+        "United Kingdom",
+        "United Kingdom"
+      ]
+    },
+    "total_revenue": {
+      "source_column": "total_revenue",
+      "canonical_mapped_field": "total_revenue",
+      "dtype": "float64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 3574,
+      "sample_values": [
+        "83.4",
+        "81.0",
+        "81.0"
+      ],
+      "numeric_stats": {
+        "min": 0.001,
+        "max": 168469.6,
+        "mean": 22.2918,
+        "median": 12.48,
+        "std": 227.4271,
+        "q1": 4.95,
+        "q3": 19.8,
+        "iqr": 14.85,
+        "non_positive_count": 0
+      }
+    },
+    "year": {
+      "source_column": "year",
+      "canonical_mapped_field": "year",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 3,
+      "sample_values": [
+        "2009",
+        "2009",
+        "2009"
+      ],
+      "numeric_stats": {
+        "min": 2009.0,
+        "max": 2011.0,
+        "mean": 2010.4321,
+        "median": 2010.0,
+        "std": 0.5684,
+        "q1": 2010.0,
+        "q3": 2011.0,
+        "iqr": 1.0,
+        "non_positive_count": 0
+      }
+    },
+    "month": {
+      "source_column": "month",
+      "canonical_mapped_field": "month",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 12,
+      "sample_values": [
+        "12",
+        "12",
+        "12"
+      ],
+      "numeric_stats": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 7.4171,
+        "median": 8.0,
+        "std": 3.4223,
+        "q1": 5.0,
+        "q3": 11.0,
+        "iqr": 6.0,
+        "non_positive_count": 0
+      }
+    },
+    "month_name": {
+      "source_column": "month_name",
+      "canonical_mapped_field": "month_name",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 12,
+      "sample_values": [
+        "December",
+        "December",
+        "December"
+      ]
+    },
+    "quarter": {
+      "source_column": "quarter",
+      "canonical_mapped_field": "quarter",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 4,
+      "sample_values": [
+        "4",
+        "4",
+        "4"
+      ],
+      "numeric_stats": {
+        "min": 1.0,
+        "max": 4.0,
+        "mean": 2.7969,
+        "median": 3.0,
+        "std": 1.1321,
+        "q1": 2.0,
+        "q3": 4.0,
+        "iqr": 2.0,
+        "non_positive_count": 0
+      }
+    },
+    "day": {
+      "source_column": "day",
+      "canonical_mapped_field": "day",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 31,
+      "sample_values": [
+        "1",
+        "1",
+        "1"
+      ],
+      "numeric_stats": {
+        "min": 1.0,
+        "max": 31.0,
+        "mean": 15.391,
+        "median": 15.0,
+        "std": 8.6579,
+        "q1": 8.0,
+        "q3": 23.0,
+        "iqr": 15.0,
+        "non_positive_count": 0
+      }
+    },
+    "day_of_week": {
+      "source_column": "day_of_week",
+      "canonical_mapped_field": "day_of_week",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 7,
+      "sample_values": [
+        "Tuesday",
+        "Tuesday",
+        "Tuesday"
+      ]
+    },
+    "hour": {
+      "source_column": "hour",
+      "canonical_mapped_field": "hour",
+      "dtype": "int64",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 15,
+      "sample_values": [
+        "7",
+        "7",
+        "7"
+      ],
+      "numeric_stats": {
+        "min": 6.0,
+        "max": 20.0,
+        "mean": 12.7919,
+        "median": 13.0,
+        "std": 2.2942,
+        "q1": 11.0,
+        "q3": 14.0,
+        "iqr": 3.0,
+        "non_positive_count": 0
+      }
+    },
+    "year_month": {
+      "source_column": "year_month",
+      "canonical_mapped_field": "year_month",
+      "dtype": "object",
+      "total_count": 779425,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 25,
+      "sample_values": [
+        "2009-12",
+        "2009-12",
+        "2009-12"
+      ]
+    }
+  },
+  "quality_metrics": {
+    "total_rows": 779425,
+    "total_columns": 17,
+    "exact_duplicate_rows": 0,
+    "exact_duplicate_pct": 0.0,
+    "missing_customer_id_count": 0,
+    "missing_customer_id_pct": 0.0,
+    "unique_customers": 5878,
+    "unique_invoices": 36969,
+    "cancellation_rows": 0,
+    "cancellation_pct": 0.0,
+    "cancellation_unique_invoices": 0,
+    "multi_item_invoices": 33897,
+    "single_item_invoices": 3072,
+    "multi_item_invoice_pct": 91.6903,
+    "avg_distinct_items_per_invoice": 20.8,
+    "unique_stock_codes": 4631,
+    "service_code_rows": 2829,
+    "service_code_pct": 0.363,
+    "unique_descriptions": 5241,
+    "missing_description_count": 0,
+    "missing_description_pct": 0.0,
+    "unique_countries": 41,
+    "top_country": "United Kingdom",
+    "invalid_numeric_quantity": 0,
+    "non_positive_quantity_count": 0,
+    "non_positive_quantity_pct": 0.0,
+    "quantity_min": 1.0,
+    "quantity_max": 80995.0,
+    "quantity_mean": 13.49,
+    "quantity_median": 6.0,
+    "total_quantity_sum": 10513952.0,
+    "invalid_numeric_unit_price": 0,
+    "non_positive_unit_price_count": 0,
+    "non_positive_unit_price_pct": 0.0,
+    "unit_price_min": 0.001,
+    "unit_price_max": 10953.5,
+    "unit_price_mean": 3.2185,
+    "unit_price_median": 1.95,
+    "calculated_gross_revenue": 17374804.27,
+    "revenue_mismatch_count": 0,
+    "revenue_mismatch_pct": 0.0,
+    "invalid_dates_count": 0,
+    "min_date": "2009-12-01T07:45:00",
+    "max_date": "2011-12-09T12:50:00",
+    "date_span_days": 738,
+    "date_span_months": 24.2
+  },
+  "suitability_assessments": {
+    "preprocessing_and_data_quality": {
+      "status": "Supported",
+      "summary": "Fully supported: Dataset contains complete canonical retail identifiers, timestamps, and measures for standard 11-step cleaning.",
+      "columns_used": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": []
+    },
+    "exploratory_data_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns.",
+      "columns_used": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ]
+    },
+    "product_frequency_and_sales": {
+      "status": "Supported",
+      "summary": "Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'stock_code'.",
+      "columns_used": [
+        "stock_code",
+        "unit_price",
+        "quantity",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ],
+      "prerequisites_met": [
+        "stock_code",
+        "unit_price",
+        "quantity",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ]
+    },
+    "customer_rfm_segmentation": {
+      "status": "Supported",
+      "summary": "Supported: Full RFM segmentation possible across unique customers.",
+      "columns_used": [
+        "customer_id",
+        "invoice_date",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ],
+      "prerequisites_met": [
+        "customer_id",
+        "invoice_date",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ]
+    },
+    "repeat_purchase_prediction": {
+      "status": "Supported",
+      "summary": "Supported: Sufficient historical date span (738 days) to train ML classifiers without data leakage.",
+      "columns_used": [
+        "customer_id",
+        "invoice_date"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "remedy_recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ],
+      "prerequisites_met": [
+        "customer_id",
+        "invoice_date"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ]
+    },
+    "market_basket_analysis_apriori": {
+      "status": "Supported",
+      "summary": "Supported: 91.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift).",
+      "columns_used": [
+        "invoice_no",
+        "stock_code"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ]
+    },
+    "star_schema_warehousing": {
+      "status": "Supported",
+      "summary": "Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales).",
+      "columns_used": [
+        "invoice_date",
+        "stock_code",
+        "customer_id",
+        "country",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ],
+      "prerequisites_met": [
+        "invoice_date",
+        "stock_code",
+        "customer_id",
+        "country",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ]
+    },
+    "olap_multidimensional_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography.",
+      "columns_used": [
+        "invoice_date",
+        "stock_code",
+        "country",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ],
+      "prerequisites_met": [
+        "invoice_date",
+        "stock_code",
+        "country",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ]
+    }
+  },
+  "feasibility_report": {
+    "descriptive_statistics_eda": {
+      "status": "Supported",
+      "summary": "Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns.",
+      "columns_used": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ]
+    },
+    "correlation_analysis": {
+      "status": "Supported",
+      "summary": "Supported: 8 continuous numeric features available (quantity, unit_price, total_revenue, year) for pairwise Pearson and Spearman correlation analysis.",
+      "columns_used": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Non-linear relationships or extreme outliers may distort Pearson r coefficients"
+      ],
+      "remedy_recommendations": [
+        "Standardize continuous variables and examine Spearman rank correlation for skewed distributions."
+      ],
+      "prerequisites_met": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Non-linear relationships or extreme outliers may distort Pearson r coefficients"
+      ],
+      "recommendations": [
+        "Standardize continuous variables and examine Spearman rank correlation for skewed distributions."
+      ]
+    },
+    "time_series_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Time-series analysis feasible along 'invoice_date' with measures (quantity, unit_price, total_revenue).",
+      "columns_used": [
+        "invoice_date",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Irregular timestamp intervals or missing date gaps may require resampling"
+      ],
+      "remedy_recommendations": [
+        "Resample time series to uniform daily or monthly frequencies."
+      ],
+      "prerequisites_met": [
+        "invoice_date",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Irregular timestamp intervals or missing date gaps may require resampling"
+      ],
+      "recommendations": [
+        "Resample time series to uniform daily or monthly frequencies."
+      ]
+    },
+    "product_sales_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'stock_code'.",
+      "columns_used": [
+        "stock_code",
+        "unit_price",
+        "quantity",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ],
+      "prerequisites_met": [
+        "stock_code",
+        "unit_price",
+        "quantity",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ]
+    },
+    "customer_rfm_segmentation": {
+      "status": "Supported",
+      "summary": "Supported: Full RFM segmentation possible across unique customers.",
+      "columns_used": [
+        "customer_id",
+        "invoice_date",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ],
+      "prerequisites_met": [
+        "customer_id",
+        "invoice_date",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ]
+    },
+    "kmeans_clustering": {
+      "status": "Supported",
+      "summary": "Supported: K-Means segmentation feasible across 8 numerical features (quantity, unit_price, total_revenue, year) with 779,425 records.",
+      "columns_used": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "K-Means is sensitive to feature scaling and extreme outliers"
+      ],
+      "remedy_recommendations": [
+        "Apply StandardScaler or RobustScaler, and use Elbow / Silhouette analysis to select optimal k."
+      ],
+      "prerequisites_met": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "K-Means is sensitive to feature scaling and extreme outliers"
+      ],
+      "recommendations": [
+        "Apply StandardScaler or RobustScaler, and use Elbow / Silhouette analysis to select optimal k."
+      ]
+    },
+    "repeat_purchase_prediction": {
+      "status": "Supported",
+      "summary": "Supported: Sufficient historical date span (738 days) to train ML classifiers without data leakage.",
+      "columns_used": [
+        "customer_id",
+        "invoice_date"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "remedy_recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ],
+      "prerequisites_met": [
+        "customer_id",
+        "invoice_date"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ]
+    },
+    "market_basket_apriori": {
+      "status": "Supported",
+      "summary": "Supported: 91.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift).",
+      "columns_used": [
+        "invoice_no",
+        "stock_code"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ]
+    },
+    "classification": {
+      "status": "Needs user confirmation",
+      "summary": "Needs user confirmation: Discrete columns detected (['year', 'quarter']). User must confirm whether one of these represents the classification target.",
+      "columns_used": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_required": [
+        "Target column designation"
+      ],
+      "data_quality_issues": [
+        "Severe class imbalance may require stratified sampling or SMOTE"
+      ],
+      "remedy_recommendations": [
+        "Designate the target column and ensure at least 10 instances per class."
+      ],
+      "prerequisites_met": [
+        "invoice_no",
+        "stock_code",
+        "description",
+        "quantity",
+        "invoice_date",
+        "unit_price",
+        "customer_id",
+        "country",
+        "total_revenue",
+        "year",
+        "month",
+        "month_name",
+        "quarter",
+        "day",
+        "day_of_week",
+        "hour",
+        "year_month"
+      ],
+      "missing_prerequisites": [
+        "Target column designation"
+      ],
+      "warnings_and_leakage_risks": [
+        "Severe class imbalance may require stratified sampling or SMOTE"
+      ],
+      "recommendations": [
+        "Designate the target column and ensure at least 10 instances per class."
+      ]
+    },
+    "regression": {
+      "status": "Needs user confirmation",
+      "summary": "Needs user confirmation: Multiple continuous numeric columns detected (quantity, unit_price, total_revenue, year). User confirmation required to designate the dependent regression target.",
+      "columns_used": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_required": [
+        "Target variable designation"
+      ],
+      "data_quality_issues": [
+        "Multicollinearity among predictors may inflate variance of regression coefficients"
+      ],
+      "remedy_recommendations": [
+        "Designate target variable and evaluate VIF (Variance Inflation Factor) across predictors."
+      ],
+      "prerequisites_met": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_prerequisites": [
+        "Target variable designation"
+      ],
+      "warnings_and_leakage_risks": [
+        "Multicollinearity among predictors may inflate variance of regression coefficients"
+      ],
+      "recommendations": [
+        "Designate target variable and evaluate VIF (Variance Inflation Factor) across predictors."
+      ]
+    },
+    "clustering": {
+      "status": "Supported",
+      "summary": "Supported: Unsupervised clustering (K-Means, DBSCAN, Agglomerative) feasible across 8 numeric features.",
+      "columns_used": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Curse of dimensionality if number of features exceeds observation count"
+      ],
+      "remedy_recommendations": [
+        "Apply PCA dimensionality reduction if feature count > 10."
+      ],
+      "prerequisites_met": [
+        "quantity",
+        "unit_price",
+        "total_revenue",
+        "year",
+        "month",
+        "quarter",
+        "day",
+        "hour"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Curse of dimensionality if number of features exceeds observation count"
+      ],
+      "recommendations": [
+        "Apply PCA dimensionality reduction if feature count > 10."
+      ]
+    },
+    "star_schema_warehousing": {
+      "status": "Supported",
+      "summary": "Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales).",
+      "columns_used": [
+        "invoice_date",
+        "stock_code",
+        "customer_id",
+        "country",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ],
+      "prerequisites_met": [
+        "invoice_date",
+        "stock_code",
+        "customer_id",
+        "country",
+        "quantity",
+        "unit_price",
+        "total_revenue"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ]
+    },
+    "olap_multidimensional_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography.",
+      "columns_used": [
+        "invoice_date",
+        "stock_code",
+        "country",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ],
+      "prerequisites_met": [
+        "invoice_date",
+        "stock_code",
+        "country",
+        "quantity",
+        "unit_price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ]
+    }
+  },
+  "data_preview": {
+    "row_count": 779425,
+    "column_count": 17,
+    "column_names": [
+      "invoice_no",
+      "stock_code",
+      "description",
+      "quantity",
+      "invoice_date",
+      "unit_price",
+      "customer_id",
+      "country",
+      "total_revenue",
+      "year",
+      "month",
+      "month_name",
+      "quarter",
+      "day",
+      "day_of_week",
+      "hour",
+      "year_month"
+    ],
+    "inferred_data_types": {
+      "invoice_no": "object",
+      "stock_code": "object",
+      "description": "object",
+      "quantity": "int64",
+      "invoice_date": "object",
+      "unit_price": "float64",
+      "customer_id": "object",
+      "country": "object",
+      "total_revenue": "float64",
+      "year": "int64",
+      "month": "int64",
+      "month_name": "object",
+      "quarter": "int64",
+      "day": "int64",
+      "day_of_week": "object",
+      "hour": "int64",
+      "year_month": "object"
+    },
+    "inferred_roles": {
+      "invoice_no": {
+        "suggested_role": "transaction_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 36969,
+        "missing_pct": 0.0
+      },
+      "stock_code": {
+        "suggested_role": "product_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches product SKU or catalog identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 4631,
+        "missing_pct": 0.0
+      },
+      "description": {
+        "suggested_role": "categorical_dimension",
+        "confidence": 0.7,
+        "reasoning": "Low cardinality discrete categorical feature (5241 unique classes).",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 5241,
+        "missing_pct": 0.0
+      },
+      "quantity": {
+        "suggested_role": "quantity_measure",
+        "confidence": 0.9,
+        "reasoning": "Numeric measure representing item or physical counts.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 437,
+        "missing_pct": 0.0
+      },
+      "invoice_date": {
+        "suggested_role": "transaction_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 34585,
+        "missing_pct": 0.0
+      },
+      "unit_price": {
+        "suggested_role": "monetary_measure",
+        "confidence": 0.9,
+        "reasoning": "Numeric values with monetary or financial header keywords.",
+        "data_type": "float64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 665,
+        "missing_pct": 0.0
+      },
+      "customer_id": {
+        "suggested_role": "customer_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches customer account identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 5878,
+        "missing_pct": 0.0
+      },
+      "country": {
+        "suggested_role": "geographic_dimension",
+        "confidence": 0.88,
+        "reasoning": "Header and categorical values indicate geographic location.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 41,
+        "missing_pct": 0.0
+      },
+      "total_revenue": {
+        "suggested_role": "monetary_measure",
+        "confidence": 0.9,
+        "reasoning": "Numeric values with monetary or financial header keywords.",
+        "data_type": "float64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 3574,
+        "missing_pct": 0.0
+      },
+      "year": {
+        "suggested_role": "timestamp",
+        "confidence": 0.92,
+        "reasoning": "Temporal format detected (date/time/timestamp).",
+        "data_type": "datetime",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 3,
+        "missing_pct": 0.0
+      },
+      "month": {
+        "suggested_role": "continuous_numeric",
+        "confidence": 0.75,
+        "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 12,
+        "missing_pct": 0.0
+      },
+      "month_name": {
+        "suggested_role": "categorical_dimension",
+        "confidence": 0.7,
+        "reasoning": "Low cardinality discrete categorical feature (12 unique classes).",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 12,
+        "missing_pct": 0.0
+      },
+      "quarter": {
+        "suggested_role": "continuous_numeric",
+        "confidence": 0.75,
+        "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 4,
+        "missing_pct": 0.0
+      },
+      "day": {
+        "suggested_role": "potential_target",
+        "confidence": 0.8,
+        "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 31,
+        "missing_pct": 0.0
+      },
+      "day_of_week": {
+        "suggested_role": "categorical_dimension",
+        "confidence": 0.7,
+        "reasoning": "Low cardinality discrete categorical feature (7 unique classes).",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 7,
+        "missing_pct": 0.0
+      },
+      "hour": {
+        "suggested_role": "continuous_numeric",
+        "confidence": 0.75,
+        "reasoning": "Continuous numeric measure suitable for regression, aggregation, or clustering.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 15,
+        "missing_pct": 0.0
+      },
+      "year_month": {
+        "suggested_role": "timestamp",
+        "confidence": 0.92,
+        "reasoning": "Temporal format detected (date/time/timestamp).",
+        "data_type": "datetime",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 25,
+        "missing_pct": 0.0
+      }
+    },
+    "sample_records": [
+      {
+        "invoice_no": "489434",
+        "stock_code": "85048",
+        "description": "15CM CHRISTMAS GLASS BALL 20 LIGHTS",
+        "quantity": 12,
+        "invoice_date": "2009-12-01 07:45:00",
+        "unit_price": 6.95,
+        "customer_id": "13085",
+        "country": "United Kingdom",
+        "total_revenue": 83.4,
+        "year": 2009,
+        "month": 12,
+        "month_name": "December",
+        "quarter": 4,
+        "day": 1,
+        "day_of_week": "Tuesday",
+        "hour": 7,
+        "year_month": "2009-12"
+      },
+      {
+        "invoice_no": "489434",
+        "stock_code": "79323P",
+        "description": "PINK CHERRY LIGHTS",
+        "quantity": 12,
+        "invoice_date": "2009-12-01 07:45:00",
+        "unit_price": 6.75,
+        "customer_id": "13085",
+        "country": "United Kingdom",
+        "total_revenue": 81.0,
+        "year": 2009,
+        "month": 12,
+        "month_name": "December",
+        "quarter": 4,
+        "day": 1,
+        "day_of_week": "Tuesday",
+        "hour": 7,
+        "year_month": "2009-12"
+      },
+      {
+        "invoice_no": "489434",
+        "stock_code": "79323W",
+        "description": "WHITE CHERRY LIGHTS",
+        "quantity": 12,
+        "invoice_date": "2009-12-01 07:45:00",
+        "unit_price": 6.75,
+        "customer_id": "13085",
+        "country": "United Kingdom",
+        "total_revenue": 81.0,
+        "year": 2009,
+        "month": 12,
+        "month_name": "December",
+        "quarter": 4,
+        "day": 1,
+        "day_of_week": "Tuesday",
+        "hour": 7,
+        "year_month": "2009-12"
+      },
+      {
+        "invoice_no": "489434",
+        "stock_code": "22041",
+        "description": "RECORD FRAME 7\" SINGLE SIZE",
+        "quantity": 48,
+        "invoice_date": "2009-12-01 07:45:00",
+        "unit_price": 2.1,
+        "customer_id": "13085",
+        "country": "United Kingdom",
+        "total_revenue": 100.8,
+        "year": 2009,
+        "month": 12,
+        "month_name": "December",
+        "quarter": 4,
+        "day": 1,
+        "day_of_week": "Tuesday",
+        "hour": 7,
+        "year_month": "2009-12"
+      },
+      {
+        "invoice_no": "489434",
+        "stock_code": "21232",
+        "description": "STRAWBERRY CERAMIC TRINKET BOX",
+        "quantity": 24,
+        "invoice_date": "2009-12-01 07:45:00",
+        "unit_price": 1.25,
+        "customer_id": "13085",
+        "country": "United Kingdom",
+        "total_revenue": 30.0,
+        "year": 2009,
+        "month": 12,
+        "month_name": "December",
+        "quarter": 4,
+        "day": 1,
+        "day_of_week": "Tuesday",
+        "hour": 7,
+        "year_month": "2009-12"
+      }
+    ]
+  },
+  "sample_records": [
+    {
+      "invoice_no": "489434",
+      "stock_code": "85048",
+      "description": "15CM CHRISTMAS GLASS BALL 20 LIGHTS",
+      "quantity": 12,
+      "invoice_date": "2009-12-01 07:45:00",
+      "unit_price": 6.95,
+      "customer_id": "13085",
+      "country": "United Kingdom",
+      "total_revenue": 83.4,
+      "year": 2009,
+      "month": 12,
+      "month_name": "December",
+      "quarter": 4,
+      "day": 1,
+      "day_of_week": "Tuesday",
+      "hour": 7,
+      "year_month": "2009-12"
+    },
+    {
+      "invoice_no": "489434",
+      "stock_code": "79323P",
+      "description": "PINK CHERRY LIGHTS",
+      "quantity": 12,
+      "invoice_date": "2009-12-01 07:45:00",
+      "unit_price": 6.75,
+      "customer_id": "13085",
+      "country": "United Kingdom",
+      "total_revenue": 81.0,
+      "year": 2009,
+      "month": 12,
+      "month_name": "December",
+      "quarter": 4,
+      "day": 1,
+      "day_of_week": "Tuesday",
+      "hour": 7,
+      "year_month": "2009-12"
+    },
+    {
+      "invoice_no": "489434",
+      "stock_code": "79323W",
+      "description": "WHITE CHERRY LIGHTS",
+      "quantity": 12,
+      "invoice_date": "2009-12-01 07:45:00",
+      "unit_price": 6.75,
+      "customer_id": "13085",
+      "country": "United Kingdom",
+      "total_revenue": 81.0,
+      "year": 2009,
+      "month": 12,
+      "month_name": "December",
+      "quarter": 4,
+      "day": 1,
+      "day_of_week": "Tuesday",
+      "hour": 7,
+      "year_month": "2009-12"
+    },
+    {
+      "invoice_no": "489434",
+      "stock_code": "22041",
+      "description": "RECORD FRAME 7\" SINGLE SIZE",
+      "quantity": 48,
+      "invoice_date": "2009-12-01 07:45:00",
+      "unit_price": 2.1,
+      "customer_id": "13085",
+      "country": "United Kingdom",
+      "total_revenue": 100.8,
+      "year": 2009,
+      "month": 12,
+      "month_name": "December",
+      "quarter": 4,
+      "day": 1,
+      "day_of_week": "Tuesday",
+      "hour": 7,
+      "year_month": "2009-12"
+    },
+    {
+      "invoice_no": "489434",
+      "stock_code": "21232",
+      "description": "STRAWBERRY CERAMIC TRINKET BOX",
+      "quantity": 24,
+      "invoice_date": "2009-12-01 07:45:00",
+      "unit_price": 1.25,
+      "customer_id": "13085",
+      "country": "United Kingdom",
+      "total_revenue": 30.0,
+      "year": 2009,
+      "month": 12,
+      "month_name": "December",
+      "quarter": 4,
+      "day": 1,
+      "day_of_week": "Tuesday",
+      "hour": 7,
+      "year_month": "2009-12"
+    }
+  ],
+  "readable_summary": "# Retail Dataset Profiling & Analytical Suitability Assessment\n\n**File:** `online_retail_cleaned.csv` (97.90 MB)  \n**Total Records Profiled:** 779,425 rows | **Total Columns:** 17  \n**Excel Sheets:** N/A (CSV)  \n\n---\n\n## 1. Canonical Schema Mapping\n\n| Canonical Field | Source Column | Status | Confidence |\n| :--- | :--- | :--- | :--- |\n| `invoice_no` | `invoice_no` | \u2705 Mapped | 100% |\n| `stock_code` | `stock_code` | \u2705 Mapped | 100% |\n| `description` | `description` | \u2705 Mapped | 100% |\n| `quantity` | `quantity` | \u2705 Mapped | 100% |\n| `invoice_date` | `invoice_date` | \u2705 Mapped | 100% |\n| `unit_price` | `unit_price` | \u2705 Mapped | 100% |\n| `customer_id` | `customer_id` | \u2705 Mapped | 100% |\n| `country` | `country` | \u2705 Mapped | 100% |\n\n**Unmapped Source Columns:** None  \n\n---\n\n## 2. Data Quality & Distribution Metrics\n\n- **Unique Invoices:** 36,969 (Multi-item baskets: 91.7%)\n- **Unique Customers:** 5,878 (Missing Customer IDs: 0 / 0.00%)\n- **Unique Products / SKUs:** 4,631 (Service / postage items: 2,829)\n- **Cancellations ('C' prefix):** 0 rows (0.00%)\n- **Non-Positive Quantities:** 0 rows (0.00%)\n- **Non-Positive Unit Prices:** 0 rows (0.00%)\n- **Exact Duplicate Rows:** 0 rows (0.00%)\n- **Date Range:** 2009-12-01T07:45:00 to 2011-12-09T12:50:00 (738 days / 24.2 months)\n\n---\n\n## 3. Analytical Workload Suitability Assessments\n\n| Analytical Workload | Status | Assessment Summary |\n| :--- | :--- | :--- |\n| **Preprocessing And Data Quality** | Supported | Fully supported: Dataset contains complete canonical retail identifiers, timestamps, and measures for standard 11-step cleaning. |\n| **Exploratory Data Analysis** | Supported | Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns. |\n| **Product Frequency And Sales** | Supported | Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'stock_code'. |\n| **Customer Rfm Segmentation** | Supported | Supported: Full RFM segmentation possible across unique customers. |\n| **Repeat Purchase Prediction** | Supported | Supported: Sufficient historical date span (738 days) to train ML classifiers without data leakage. |\n| **Market Basket Analysis Apriori** | Supported | Supported: 91.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift). |\n| **Star Schema Warehousing** | Supported | Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales). |\n| **Olap Multidimensional Analysis** | Supported | Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography. |\n\n### Key Analytical Risks & Leakage Guardrails\n\n- **Repeat Purchase Prediction:**\n  - \u26a0\ufe0f LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+}

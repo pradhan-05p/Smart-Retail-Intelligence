@@ -1,0 +1,12 @@
+Operation,Group,Rows Before,Rows Removed,Rows After,Note
+Original Dataset,Original Dataset,3,0,3,
+Missing CustomerID (No customer tracking in source),Missing Value Handling,3,0,3,"Assigned GUEST identifier; dataset suitable for transaction, product, and OLAP analytics"
+Missing Description,Missing Value Handling,3,0,3,
+Missing InvoiceNo / StockCode,Missing Value Handling,3,0,3,Essential identifiers for basket analysis
+Whitespace-only Description,Missing Value Handling,3,0,3,
+Cancelled transactions (InvoiceNo starts with C),Cancellation Removal,3,0,3,
+Quantity <= 0,Invalid Quantity Removal,3,0,3,
+UnitPrice <= 0,Invalid Price Removal,3,0,3,"Includes free items, price corrections and bad-debt adjustments"
+Exact duplicate rows,Duplicate Removal,3,0,3,
+Invalid InvoiceDate,Invalid Date Removal,3,0,3,
+Final Cleaned Dataset,Final Cleaned Dataset,3,0,3,
