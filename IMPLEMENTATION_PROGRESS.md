@@ -16,7 +16,8 @@
 | **Universal Feature** | **Universal Dataset Upload, Cleaning & Feasibility Engine** | 🟢 **COMPLETED** | Dataset-independent ingestion, ColumnRoleDetector, 13-workload capability registry, UniversalCleaner with configurable cleaning plans, 6 required acceptance test cases | 36/36 tests passing (100%) |
 | **Phase 3** | **Exploratory Data Analysis & Business Insights** | 🟢 **COMPLETED** | Dynamic dataset resolver, overview KPIs, monthly/quarterly revenue trends with growth %, top products & categories, geography breakdown, day/hour seasonality, customer Pareto & spend distribution (with POS basket fallback), descriptive statistics, 7 REST endpoints | 9/9 tests passing (100%) |
 | **Phase 4** | **Customer Segmentation & Repeat Purchase ML** | 🟢 **COMPLETED** | POS suitability guardrails, RFM log-transformed StandardScaler K-Means ($k=4$), cluster profiling (Champions, Loyal, At Risk, Hibernating), 30-day temporal split without lookahead leakage, Baseline vs. Logistic Regression vs. Random Forest benchmarks, feature importances | 9/9 tests passing (100%) |
-| **Phase 5** | Market Basket Analysis Using Apriori | ⚪ Pending | MLxtend Apriori pipeline, support/confidence/lift mining, service code filtering | Dependent on Phase 2 |
+| **Phase 5** | **Market Basket Analysis Using Apriori** | 🟢 **COMPLETED** | MLxtend Apriori pipeline, support/confidence/lift association rule mining, service code filtering, multi-item bundle detection, companion product search, 3 REST endpoints | 4/4 tests passing (100%) |
+| **UI Feature** | **Clean Light Green Analytics Dashboard** | 🟢 **COMPLETED** | HTML5, Vanilla CSS, JS with Plus Jakarta Sans typography, light green theme (`#059669`, `#10b981`, `#ecfdf5`), 4 interactive tabs, live dataset switcher & upload modal | Verified in browser & API |
 | **Phase 6** | Supabase PostgreSQL Star Schema & ETL | ⚪ Pending | `fact_sales` + 4 dimensions, migrations, idempotent bulk ETL loader | Dependent on Phase 2 |
 | **Phase 7** | FastAPI Backend Integration | ⚪ Pending | Integrated modular API, routers, CORS, Pydantic schemas, health checks | Dependent on Phase 3-6 |
 | **Phase 8** | Automated Testing, Validation & Performance | ⚪ Pending | Comprehensive unit and integration test suite, synthetic & real data validation | Dependent on Phase 7 |
@@ -185,3 +186,36 @@ All 6 required acceptance test cases implemented and verified in `tests/test_uni
 | `/api/analytics/rfm/run` | `POST` | Phase 4 | K-Means RFM clustering ($k=4$), segment profiling | Yes (refusal on POS) |
 | `/api/analytics/rfm/segments` | `GET` | Phase 4 | Quick fetch of RFM segments and profiles | Yes |
 | `/api/analytics/repeat-purchase/train` | `POST` | Phase 4 | Train Baseline, LR, and RF 30-day classifiers | Yes (refusal on POS) |
+| `/api/analytics/basket/mine` | `POST` | Phase 5 | Mine Apriori rules with custom support & confidence | Yes |
+| `/api/analytics/basket/rules` | `GET` | Phase 5 | Quick fetch of association rules & bundles | Yes |
+| `/api/analytics/basket/recommend` | `GET` | Phase 5 | Search cross-sell companion items for a product | Yes |
+| `/dashboard` | `GET` | UI | Serve interactive single-page dashboard | Yes |
+
+---
+
+## 7. Phase 5: Market Basket Analysis Architecture (`MarketBasketEngine`)
+- **Suitability Guardrails**: Validates that the active or specified dataset has both transaction identifiers (`invoice_no`, `transaction_id`) and product descriptions/SKUs (`description`, `product_name`), and at least 3 multi-item transactions.
+- **Service Code & Fee Filtering**: Automatically strips non-merchandise fees (`POST`, `D`, `M`, `BANK CHARGES`, `AMAZON FEE`, `MANUAL`, `CRUK`, `PADS`, `DOT`) before mining.
+- **Transaction Encoding**: Uses `mlxtend.preprocessing.TransactionEncoder` to generate a one-hot transaction-product binary matrix.
+- **Apriori Itemset Mining**: Discovers frequent itemsets with adaptive thresholding ($k \in [1, 3]$) and extracts association rules sorted by Lift descending.
+- **Interactive Companion Recommender**: Queries antecedent/consequent pairings to suggest high-affinity add-on products for any search term.
+
+---
+
+## 8. Frontend UI Architecture (Neat, Clean Light Green Theme)
+- **Design System Tokens**:
+  - Primary Emerald: `#059669` / Hover `#047857`
+  - Accent Green: `#10b981` / Soft Mint Glow: `rgba(16, 185, 129, 0.12)`
+  - Clean Background: `#f8fafc` / Card Surface: `#ffffff`
+  - Subtle Borders: `#e2e8f0` and `#d1fae5`
+  - Modern Typography: Google Font *Plus Jakarta Sans*
+- **4 Interactive Analytical Views**:
+  1. **Overview & EDA**: 6 KPI cards, monthly trends progress bars, top products/geography tables, day/hour seasonality badges, customer Pareto distribution card.
+  2. **Customer Segmentation**: 4 segment archetype cards (*Champions, Loyal, At Risk, Hibernating*) with customer count %, revenue share %, mean recency/frequency/spend, and recommended strategy, plus sample customer assignments.
+  3. **Repeat Purchase ML**: Temporal split visualization, Model Benchmark comparison table (Baseline vs. Logistic Regression vs. Random Forest), confusion matrix, and feature importances.
+  4. **Market Basket Analysis**: Apriori mining controls (support & confidence inputs), basket KPIs, association rules table with lift badges, top co-purchased bundles, and interactive product recommendation search.
+- **Dynamic Dataset Upload & Switcher**:
+  - Live dataset switcher in header to seamlessly change the dashboard between datasets.
+  - Drag-and-drop file upload modal with instant tailored cleaning and activation.
+
+**Full Test Suite Status:** **49 / 49 tests passing (100%)** across all phases.

@@ -241,6 +241,18 @@ class EDAEngine:
                     "revenue": round(float(row.get("total_revenue", 0.0)), 2),
                     "order_appearances": int(row["order_appearances"]),
                 })
+        else:
+            sorted_vol = prod_group.sort_values("order_appearances", ascending=False).head(top_n)
+            total_apps = max(int(prod_group["order_appearances"].sum()), 1)
+            for _, row in sorted_vol.iterrows():
+                u = int(row["order_appearances"])
+                top_by_vol.append({
+                    "product": str(row[prod_col]),
+                    "units_sold": u,
+                    "volume_share_pct": round((u / total_apps) * 100, 2),
+                    "revenue": 0.0,
+                    "order_appearances": u,
+                })
 
         # Category breakdown
         categories = []

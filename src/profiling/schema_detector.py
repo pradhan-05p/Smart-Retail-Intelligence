@@ -38,16 +38,20 @@ FIELD_ALIASES: Dict[str, List[str]] = {
     "invoice_no": [
         "invoiceno", "invoice", "invoice_no", "invoicenumber", "invoice_id",
         "invoicenum", "billno", "bill_no", "receipt_id", "order_id", "transaction_id",
-        "trans_id", "invoice #"
+        "trans_id", "invoice #", "transaction", "transactions", "trans", "tid",
+        "order", "orderno", "order_no", "orders", "basket", "basket_id", "basketid",
+        "bill", "cart", "cart_id", "receipt"
     ],
     "stock_code": [
         "stockcode", "stock_code", "productcode", "product_code", "sku",
-        "itemcode", "item_code", "productid", "product_id", "item_id", "itemno"
+        "itemcode", "item_code", "productid", "product_id", "item_id", "itemno",
+        "item", "items"
     ],
     "description": [
         "description", "desc", "productdescription", "product_description",
         "product_name", "productname", "item_name", "item_desc", "itemdescription",
-        "title", "product"
+        "title", "product", "products", "item", "items", "article", "goods",
+        "product_title", "item_description", "items_bought"
     ],
     "quantity": [
         "quantity", "qty", "units", "quantity_purchased", "unit_count", "item_count"

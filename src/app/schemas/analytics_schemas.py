@@ -59,6 +59,38 @@ class RepeatPurchaseRequest(BaseModel):
     )
 
 
+class MarketBasketMineRequest(BaseModel):
+    dataset_id: Optional[str] = Field(
+        default=None,
+        description="Dataset identifier. Defaults to active dataset.",
+    )
+    file_path: Optional[str] = Field(
+        default=None,
+        description="Optional direct file path.",
+    )
+    min_support: float = Field(
+        default=0.02,
+        ge=0.0001,
+        le=1.0,
+        description="Minimum support threshold for Apriori frequent itemsets.",
+    )
+    min_confidence: float = Field(
+        default=0.30,
+        ge=0.01,
+        le=1.0,
+        description="Minimum confidence threshold for association rules.",
+    )
+    min_lift: float = Field(
+        default=1.0,
+        ge=0.0,
+        description="Minimum lift threshold for association rules.",
+    )
+    sample_size: Optional[int] = Field(
+        default=15000,
+        description="Optional transaction cap for ultra-fast mining on huge datasets.",
+    )
+
+
 class AnalyticsGenericResponse(BaseModel):
     status: str
     dataset_id: str

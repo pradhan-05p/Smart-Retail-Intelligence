@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "generated_at": "2026-10-23T21:54:13.681056",
+    "generated_at": "2026-10-23T23:54:45.444210",
     "file_info": {
       "filename": "online_retail_cleaned.csv",
       "file_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\processed\\online_retail_cleaned.csv",
@@ -115,7 +115,7 @@
     "stock_code": {
       "suggested_role": "product_identifier",
       "confidence": 0.95,
-      "reasoning": "Header matches product SKU or catalog identifier.",
+      "reasoning": "Header matches product SKU, item, or catalog identifier.",
       "data_type": "object",
       "is_constant": false,
       "is_high_cardinality": false,
@@ -123,9 +123,9 @@
       "missing_pct": 0.0
     },
     "description": {
-      "suggested_role": "categorical_dimension",
-      "confidence": 0.7,
-      "reasoning": "Low cardinality discrete categorical feature (5241 unique classes).",
+      "suggested_role": "product_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches product SKU, item, or catalog identifier.",
       "data_type": "object",
       "is_constant": false,
       "is_high_cardinality": false,
@@ -1410,7 +1410,7 @@
       "stock_code": {
         "suggested_role": "product_identifier",
         "confidence": 0.95,
-        "reasoning": "Header matches product SKU or catalog identifier.",
+        "reasoning": "Header matches product SKU, item, or catalog identifier.",
         "data_type": "object",
         "is_constant": false,
         "is_high_cardinality": false,
@@ -1418,9 +1418,9 @@
         "missing_pct": 0.0
       },
       "description": {
-        "suggested_role": "categorical_dimension",
-        "confidence": 0.7,
-        "reasoning": "Low cardinality discrete categorical feature (5241 unique classes).",
+        "suggested_role": "product_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches product SKU, item, or catalog identifier.",
         "data_type": "object",
         "is_constant": false,
         "is_high_cardinality": false,

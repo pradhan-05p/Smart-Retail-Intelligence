@@ -72,3 +72,12 @@ def cleanup_test_artifacts():
                     f.unlink()
                 except Exception:
                     pass
+
+    # Prune any temporary test dataset entries from the registry
+    from src.preprocessing.dataset_registry import registry
+    for k in list(registry.registry.keys()):
+        if k != "online_retail_ii":
+            registry.registry.pop(k, None)
+    if "online_retail_ii" in registry.registry:
+        registry.registry["online_retail_ii"]["is_active_for_olap"] = True
+    registry._save()

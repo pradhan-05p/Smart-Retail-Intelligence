@@ -28,14 +28,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 # Mount Routers
 app.include_router(datasets_router, prefix=settings.API_V1_STR)
 app.include_router(preprocessing_router, prefix=settings.API_V1_STR)
 app.include_router(analytics_router, prefix=settings.API_V1_STR)
 
 
-@app.get("/", tags=["Root"])
+@app.get("/", tags=["Dashboard"])
 def root():
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
     return {
         "project": settings.PROJECT_NAME,
         "version": "1.0.0",
@@ -43,6 +54,14 @@ def root():
         "docs": "/docs",
         "api_v1": settings.API_V1_STR,
     }
+
+
+@app.get("/dashboard", tags=["Dashboard"])
+def dashboard():
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    return {"status": "dashboard initializing"}
 
 
 @app.get(f"{settings.API_V1_STR}/health", tags=["Health"])

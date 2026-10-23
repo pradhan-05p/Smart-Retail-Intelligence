@@ -73,7 +73,7 @@ class ColumnRoleDetector:
                 continue
 
             # 2. Check for Transaction / Invoice ID (excluding temporal columns like Transaction_Date)
-            if any(k in norm_name for k in ["invoice", "invoiceno", "transaction", "transid", "receipt", "orderid"]) and not any(d in norm_name for d in ["date", "time", "timestamp", "day", "month", "year"]):
+            if any(k in norm_name for k in ["invoice", "invoiceno", "transaction", "transid", "transno", "receipt", "orderid", "orderno", "order", "basket", "bill", "tid", "cart", "ticket"]) and not any(d in norm_name for d in ["date", "time", "timestamp", "day", "month", "year", "total", "amount", "price", "status"]):
                 results[col] = {
                     "suggested_role": ROLE_TRANSACTION_ID,
                     "confidence": 0.95,
@@ -107,11 +107,11 @@ class ColumnRoleDetector:
                 continue
 
             # 4. Check for Product / Item / SKU ID
-            if any(k in norm_name for k in ["productid", "productcode", "sku", "stockcode", "itemid", "itemcode"]):
+            if any(k in norm_name for k in ["productid", "productcode", "sku", "stockcode", "itemid", "itemcode", "productname", "itemname", "product", "item", "article", "goods", "description", "merchandise"]) and not any(d in norm_name for d in ["date", "time", "price", "quantity", "qty", "revenue", "cost", "total", "amount"]):
                 results[col] = {
                     "suggested_role": ROLE_PRODUCT_ID,
                     "confidence": 0.95,
-                    "reasoning": "Header matches product SKU or catalog identifier.",
+                    "reasoning": "Header matches product SKU, item, or catalog identifier.",
                     "data_type": dtype_str,
                     "is_constant": False,
                     "is_high_cardinality": False,

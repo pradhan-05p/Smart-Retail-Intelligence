@@ -82,13 +82,23 @@ class DatasetResolver:
                 metadata["is_from_registry"] = True
 
                 # Prefer cleaned_path if available
+                def _resolve_existing_path(p_str):
+                    if not p_str:
+                        return None
+                    p = Path(p_str)
+                    if not p.is_absolute():
+                        p = settings.PROJECT_ROOT / p
+                    return p if p.exists() else None
+
                 cleaned = record.get("cleaned_path")
                 raw = record.get("raw_path")
-                chosen_path = cleaned if (cleaned and Path(cleaned).exists()) else raw
+                chosen_path = _resolve_existing_path(cleaned) or _resolve_existing_path(raw)
 
-                if chosen_path and Path(chosen_path).exists():
+                if chosen_path:
                     metadata["source_path"] = str(chosen_path)
-                    resolved_df = DatasetLoader.load_dataset(Path(chosen_path))
+                    resolved_df = DatasetLoader.load_dataset(chosen_path)
+                elif target_id:
+                    raise FileNotFoundError(f"Data file for requested dataset '{target_id}' could not be located on disk.")
                 elif settings.CLEANED_DATA_FILE.exists():
                     resolved_df = DatasetLoader.load_dataset(settings.CLEANED_DATA_FILE)
                     metadata["dataset_id"] = "online_retail_ii"
@@ -202,23 +212,34 @@ class DatasetResolver:
         for c in cols:
             r = roles_dict.get(c, {}).get("suggested_role")
             n = norm_map[c]
-            if (r == ROLE_TRANSACTION_ID or any(k in n for k in ["invoiceno", "invoice", "transactionid", "orderid", "receiptno"])) and not any(d in n for d in ["date", "time"]):
+            if (r == ROLE_TRANSACTION_ID or any(k in n for k in ["invoice", "transaction", "trans", "order", "receipt", "basket", "bill", "tid", "cart", "ticket"])) and not any(d in n for d in ["date", "time", "day", "month", "year", "total", "amount", "price", "status"]):
                 mappings["transaction_col"] = c
                 break
 
         # 7. Product Identifier / Name
         for c in cols:
             n = norm_map[c]
-            if any(k in n for k in ["description", "productname", "itemname"]):
+            if any(k in n for k in ["description", "productname", "itemname", "product", "item", "article", "goods", "merchandise", "title"]):
                 mappings["product_col"] = c
                 break
         if not mappings["product_col"]:
             for c in cols:
                 r = roles_dict.get(c, {}).get("suggested_role")
                 n = norm_map[c]
-                if r == ROLE_PRODUCT_ID or any(k in n for k in ["stockcode", "productid", "itemid", "sku"]):
+                if r == ROLE_PRODUCT_ID or any(k in n for k in ["stockcode", "productid", "itemid", "sku", "product", "item", "article"]):
                     mappings["product_col"] = c
                     break
+
+        # Fallback for 2-column datasets (e.g. TID, Item)
+        if (not mappings["transaction_col"] or not mappings["product_col"]) and len(cols) == 2:
+            c1, c2 = cols[0], cols[1]
+            if not mappings["transaction_col"] and not mappings["product_col"]:
+                mappings["transaction_col"] = c1
+                mappings["product_col"] = c2
+            elif not mappings["transaction_col"]:
+                mappings["transaction_col"] = c1 if mappings["product_col"] == c2 else c2
+            elif not mappings["product_col"]:
+                mappings["product_col"] = c2 if mappings["transaction_col"] == c1 else c1
 
         # 8. Geographic Dimension
         for c in cols:

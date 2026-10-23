@@ -88,14 +88,30 @@ async def upload_and_preprocess_dataset(
     suitability = profile_res["suitability_assessments"]
     suitability_summary = {k: v["status"] for k, v in suitability.items()}
 
-    # Check if dataset can be analyzed
+    # Check if dataset can be analyzed for full retail OLAP
     missing_essentials = [
         f for f in ["invoice_no", "stock_code", "quantity", "unit_price", "invoice_date"]
         if f not in schema_info["mapped_columns"]
     ]
 
-    if missing_essentials:
-        # Register as rejected/unsuitable
+    # Pre-flight check for Market Basket Analysis suitability
+    # Requires mapped transaction identifier AND mapped product/item identifier
+    has_trans = "invoice_no" in schema_info["mapped_columns"]
+    has_prod = (
+        "stock_code" in schema_info["mapped_columns"]
+        or "description" in schema_info["mapped_columns"]
+    )
+    can_do_basket = has_trans and has_prod
+    raw_df = None
+    if can_do_basket:
+        from src.analytics.market_basket import MarketBasketEngine
+        from src.analytics.dataset_resolver import DatasetResolver
+        raw_df = DatasetLoader.load_dataset(raw_dest)
+        basket_check = MarketBasketEngine(raw_df).check_suitability()
+        can_do_basket = basket_check.get("is_supported", False)
+
+    if missing_essentials and not can_do_basket:
+        # Register as rejected/unsuitable (neither OLAP nor Market Basket suitable)
         registry.register_dataset(
             dataset_id=target_id,
             name=file.filename,
@@ -115,6 +131,75 @@ async def upload_and_preprocess_dataset(
             is_active_for_olap=False,
             message=f"Uploaded dataset cannot be analyzed: missing critical transaction fields: {missing_essentials}. Detected columns: {list(schema_info['reverse_mapping'].keys())}",
             cleaning_summary=[],
+        )
+
+    if missing_essentials and can_do_basket:
+        # Prepare and register transaction & market basket dataset
+        raw_df.to_csv(cleaned_dest, index=False)
+        raw_df.to_csv(basket_dest, index=False)
+
+        roles = DatasetResolver.discover_column_roles(raw_df)
+        trans_col = roles.get("transaction_col")
+        prod_col = roles.get("product_col")
+
+        uniq_trans = int(raw_df[trans_col].nunique()) if trans_col and trans_col in raw_df.columns else len(raw_df)
+        uniq_prods = int(raw_df[prod_col].nunique()) if prod_col and prod_col in raw_df.columns else 0
+
+        metrics_summary = {
+            "initial_rows": len(raw_df),
+            "cleaned_rows": len(raw_df),
+            "removed_rows": 0,
+            "unique_invoices": uniq_trans,
+            "unique_customers": 0,
+            "total_revenue": 0.0,
+            "date_range": {},
+        }
+
+        registry.register_dataset(
+            dataset_id=target_id,
+            name=file.filename,
+            raw_path=str(raw_dest),
+            cleaned_path=str(cleaned_dest),
+            basket_path=str(basket_dest),
+            format=ext,
+            size_bytes=len(content),
+            can_be_analyzed=True,
+            suitability_summary=suitability_summary,
+            cleaning_status="cleaned",
+            olap_ready=False,
+            is_active=True,
+            metrics=metrics_summary,
+        )
+
+        return PreprocessingRunResponse(
+            dataset_id=target_id,
+            can_be_analyzed=True,
+            status="SUCCESSFULLY_CLEANED",
+            olap_ready=False,
+            is_active_for_olap=False,
+            initial_rows=len(raw_df),
+            cleaned_rows=len(raw_df),
+            removed_rows=0,
+            retention_percentage=100.0,
+            unique_invoices=uniq_trans,
+            unique_customers=0,
+            unique_products=uniq_prods,
+            total_revenue=0.0,
+            date_range={},
+            cleaning_summary=[{
+                "Operation": "Market Basket Dataset Preprocessing",
+                "Group": "Market Basket Preparation",
+                "Rows Before": len(raw_df),
+                "Rows Removed": 0,
+                "Rows After": len(raw_df),
+                "Note": "Dataset verified and optimized for Apriori Market Basket Analysis (OLAP revenue/temporal dimensions absent).",
+            }],
+            file_paths={
+                "raw_path": str(raw_dest),
+                "cleaned_path": str(cleaned_dest),
+                "basket_path": str(basket_dest),
+            },
+            message="Dataset successfully processed and activated for Market Basket Analysis.",
         )
 
     # Step B: Execute Full Preprocessing Pipeline
@@ -324,6 +409,7 @@ def list_registered_datasets():
     )
 
 
+@router.post("/set-active/{dataset_id}")
 @router.post("/datasets/{dataset_id}/activate")
 def activate_dataset_for_olap(dataset_id: str):
     """
@@ -332,15 +418,20 @@ def activate_dataset_for_olap(dataset_id: str):
     ds = registry.get_dataset(dataset_id)
     if not ds:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
-    if not ds.get("olap_ready") or not ds.get("cleaned_path"):
+
+    has_file = (
+        (ds.get("cleaned_path") and registry._file_exists(ds.get("cleaned_path")))
+        or (ds.get("raw_path") and registry._file_exists(ds.get("raw_path")))
+    )
+    if not has_file:
         raise HTTPException(
             status_code=400,
-            detail=f"Dataset '{dataset_id}' has not been cleaned yet and cannot be activated for OLAP.",
+            detail=f"Dataset '{dataset_id}' has no accessible data file on disk.",
         )
 
     activated = registry.set_active_dataset(dataset_id)
     return {
-        "message": f"Dataset '{dataset_id}' ({ds['name']}) is now the active dataset for OLAP and analytics.",
+        "message": f"Dataset '{dataset_id}' ({ds['name']}) is now the active dataset for analytics.",
         "active_dataset": activated,
     }
 

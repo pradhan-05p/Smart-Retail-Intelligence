@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Retail Intelligence Engine</title>
+  <meta name="description" content="Academic Data Mining & Data Warehousing Platform — Retail Analytics, Customer Segmentation, Repeat Purchase ML, Market Basket Analysis">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+  <!-- ─── Header ─────────────────────────────────────────────────── -->
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
+            <path d="M3 6h18"/>
+            <path d="M16 10a4 4 0 0 1-8 0"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Smart Retail Intelligence</div>
+          <div class="brand-sub">Data Mining &amp; Warehousing Platform</div>
+        </div>
+      </a>
+
+      <div class="header-controls">
+        <div class="status-pill">
+          <span class="status-dot"></span>
+          <span id="status-text">Initializing…</span>
+        </div>
+
+        <select id="dataset-select" class="form-select" title="Switch active dataset">
+          <option value="">Select dataset…</option>
+        </select>
+
+        <button id="btn-upload" class="btn btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload Dataset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── Tab Navigation ─────────────────────────────────────────── -->
+  <nav class="tabs-bar">
+    <div class="tabs-inner">
+      <button class="tab-btn active" data-tab="pane-eda">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        Overview &amp; EDA
+      </button>
+      <button class="tab-btn" data-tab="pane-rfm">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Customer Segments
+      </button>
+      <button class="tab-btn" data-tab="pane-ml">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        Repeat Purchase ML
+      </button>
+      <button class="tab-btn" data-tab="pane-basket">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+        Market Basket
+      </button>
+    </div>
+  </nav>
+
+  <!-- ─── Main Content ───────────────────────────────────────────── -->
+  <main class="main">
+
+    <!-- ═══ PANE: Overview & EDA ═══════════════════════════════════ -->
+    <section id="pane-eda" class="tab-pane active">
+
+      <div class="banner">
+        <span>Data Window: <strong id="date-range">Loading…</strong></span>
+        <span class="badge badge-green">Verified</span>
+      </div>
+
+      <!-- KPI row -->
+      <div class="row">
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Total Revenue</span>
+          <span class="kpi-value" id="kpi-revenue">—</span>
+          <span class="kpi-sub">Completed transactions</span>
+        </div></div>
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Units Sold</span>
+          <span class="kpi-value" id="kpi-units">—</span>
+          <span class="kpi-sub">Total merchandise volume</span>
+        </div></div>
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Transactions</span>
+          <span class="kpi-value" id="kpi-orders">—</span>
+          <span class="kpi-sub">Unique invoices</span>
+        </div></div>
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Avg Order Value</span>
+          <span class="kpi-value" id="kpi-aov">—</span>
+          <span class="kpi-sub">Revenue per order</span>
+        </div></div>
+      </div>
+
+      <div class="row">
+        <div class="col-half"><div class="kpi">
+          <span class="kpi-label">Unique Customers</span>
+          <span class="kpi-value" id="kpi-customers">—</span>
+          <span class="kpi-sub">Tracked accounts</span>
+        </div></div>
+        <div class="col-half"><div class="kpi">
+          <span class="kpi-label">Product Catalog</span>
+          <span class="kpi-value" id="kpi-products">—</span>
+          <span class="kpi-sub">Distinct SKUs</span>
+        </div></div>
+      </div>
+
+      <!-- Trends + Products -->
+      <div class="row">
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Monthly Revenue Trends</span></div>
+            <div class="table-wrap">
+              <table class="tbl">
+                <thead><tr><th>Period</th><th>Revenue</th><th>Share</th><th>Orders</th><th>Growth</th></tr></thead>
+                <tbody id="tbody-trends"><tr><td colspan="5" class="center placeholder">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Top Products by Revenue</span></div>
+            <div class="table-wrap">
+              <table class="tbl">
+                <thead><tr><th>#</th><th>Product</th><th>Revenue</th><th>Share</th></tr></thead>
+                <tbody id="tbody-products"><tr><td colspan="4" class="center placeholder">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Geography + Seasonality -->
+      <div class="row">
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Geographic Distribution</span></div>
+            <div class="table-wrap">
+              <table class="tbl">
+                <thead><tr><th>Region</th><th>Revenue</th><th>Share</th></tr></thead>
+                <tbody id="tbody-geo"><tr><td colspan="3" class="center placeholder">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Shopping Seasonality</span>
+              <div style="display:flex;gap:.4rem;">
+                <span class="badge badge-green">Peak Day: <strong id="peak-day">—</strong></span>
+                <span class="badge badge-blue">Peak Hour: <strong id="peak-hour">—</strong></span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="tbl">
+                <thead><tr><th>Day</th><th>Revenue</th><th>Share</th></tr></thead>
+                <tbody id="tbody-season"><tr><td colspan="3" class="center placeholder">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Customer Distribution -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">Customer Spend Distribution &amp; Pareto Analysis</span></div>
+        <div id="customer-dist"><p class="placeholder">Loading…</p></div>
+      </div>
+    </section>
+
+    <!-- ═══ PANE: RFM Segmentation ═════════════════════════════════ -->
+    <section id="pane-rfm" class="tab-pane">
+      <div class="banner">
+        <span id="rfm-meta">K-Means (k=4) · StandardScaler · Log Transformed</span>
+        <span class="badge badge-green">Seed 42</span>
+      </div>
+
+      <div class="row" id="rfm-grid">
+        <p class="placeholder">Loading customer segments…</p>
+      </div>
+
+      <div class="card" style="margin-top:.5rem">
+        <div class="card-header"><span class="card-title">Sample Customer Assignments</span></div>
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead><tr><th>Customer</th><th>Recency</th><th>Frequency</th><th>Monetary</th><th>Segment</th></tr></thead>
+            <tbody id="tbody-rfm"><tr><td colspan="5" class="center placeholder">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ PANE: Repeat Purchase ML ═══════════════════════════════ -->
+    <section id="pane-ml" class="tab-pane">
+      <div id="ml-container">
+        <p class="placeholder">Training classification models…</p>
+      </div>
+    </section>
+
+    <!-- ═══ PANE: Market Basket Analysis ═══════════════════════════ -->
+    <section id="pane-basket" class="tab-pane">
+
+      <!-- Controls -->
+      <div class="card" style="margin-bottom:1rem">
+        <div class="card-header">
+          <span class="card-title">Apriori Association Rule Mining</span>
+          <span class="badge badge-green">MLxtend Engine</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;">
+          <div>
+            <label style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Support (%)</label>
+            <input type="number" id="inp-support" class="form-input" value="2.0" step="0.5" min="0.1" max="50" style="width:100px">
+          </div>
+          <div>
+            <label style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Confidence (%)</label>
+            <input type="number" id="inp-confidence" class="form-input" value="30.0" step="5" min="5" max="100" style="width:110px">
+          </div>
+          <button id="btn-mine" class="btn btn-primary">Mine Rules</button>
+        </div>
+      </div>
+
+      <!-- Basket KPIs -->
+      <div class="row">
+        <div class="col-third"><div class="kpi">
+          <span class="kpi-label">Baskets Analyzed</span>
+          <span class="kpi-value" id="basket-trans">0</span>
+          <span class="kpi-sub">Multi-item transactions</span>
+        </div></div>
+        <div class="col-third"><div class="kpi">
+          <span class="kpi-label">Rules Discovered</span>
+          <span class="kpi-value" id="basket-rules">0</span>
+          <span class="kpi-sub">Product affinities</span>
+        </div></div>
+        <div class="col-third"><div class="kpi">
+          <span class="kpi-label">Maximum Lift</span>
+          <span class="kpi-value" id="basket-lift">0.00</span>
+          <span class="kpi-sub">Highest cross-sell affinity</span>
+        </div></div>
+      </div>
+
+      <!-- Rules table + Recommender -->
+      <div class="row">
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Top Association Rules</span></div>
+            <div class="table-wrap">
+              <table class="tbl">
+                <thead><tr><th>If Bought</th><th>Then Also</th><th>Support</th><th>Confidence</th><th>Lift</th></tr></thead>
+                <tbody id="tbody-rules"><tr><td colspan="5" class="center placeholder">Loading rules…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="col-half">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Cross-Sell Recommender</span></div>
+            <div class="search-row">
+              <input type="text" id="inp-rec" class="form-input" placeholder="Enter product name…">
+              <button id="btn-rec" class="btn btn-primary">Search</button>
+            </div>
+            <div id="rec-results" style="margin-top:.75rem">
+              <p class="placeholder">Type a product to view companion items.</p>
+            </div>
+            <div style="margin-top:1rem;padding-top:.75rem;border-top:1px solid var(--border-light)">
+              <span class="card-title" style="font-size:.82rem;margin-bottom:.5rem;display:block">Top Co-Purchased Bundles</span>
+              <div id="bundles-list"><p class="placeholder">Loading bundles…</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ─── Upload Modal ───────────────────────────────────────────── -->
+  <div class="modal-bg" id="modal-bg">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 class="modal-title">Upload &amp; Clean Dataset</h2>
+        <button id="btn-modal-close" class="modal-close">&times;</button>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <p class="dropzone-title">Click or drag &amp; drop file</p>
+        <p class="dropzone-hint">CSV (.csv) or Excel (.xlsx, .xls)</p>
+      </div>
+      <input type="file" id="file-input" accept=".csv,.xlsx,.xls" style="display:none">
+
+      <p class="file-label" id="file-label">No file selected</p>
+      <div id="upload-status"></div>
+
+      <button id="btn-upload-submit" class="btn btn-primary" disabled style="width:100%;margin-top:1rem">
+        Upload &amp; Clean Dataset
+      </button>
+    </div>
+  </div>
+
+  <footer class="footer">
+    Smart Retail Intelligence Engine · Academic DMDW Platform · Phases 1–5
+  </footer>
+
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>
