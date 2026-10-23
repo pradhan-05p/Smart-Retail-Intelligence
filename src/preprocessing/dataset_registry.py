@@ -130,14 +130,30 @@ class DatasetRegistry:
         )
 
     def get_active_dataset(self) -> Optional[Dict[str, Any]]:
-        """Returns the currently active dataset for OLAP/analytics."""
+        """Returns the currently active dataset for OLAP/analytics with valid existing files."""
+        # 1. Check explicitly active dataset if its file exists
         for record in self.registry.values():
             if record.get("is_active_for_olap"):
-                return record
-        # If none marked active, fall back to the latest cleaned dataset
-        cleaned = [r for r in self.registry.values() if r.get("olap_ready")]
-        if cleaned:
-            return cleaned[0]
+                c_path = record.get("cleaned_path")
+                r_path = record.get("raw_path")
+                if (c_path and Path(c_path).exists()) or (r_path and Path(r_path).exists()):
+                    return record
+
+        # 2. Prefer benchmark online_retail_ii if available
+        benchmark = self.registry.get("online_retail_ii")
+        if benchmark:
+            c_path = benchmark.get("cleaned_path")
+            r_path = benchmark.get("raw_path")
+            if (c_path and Path(c_path).exists()) or (r_path and Path(r_path).exists()):
+                return benchmark
+
+        # 3. Fall back to any cleaned dataset that exists on disk
+        for record in self.registry.values():
+            if record.get("olap_ready"):
+                c_path = record.get("cleaned_path")
+                if c_path and Path(c_path).exists():
+                    return record
+
         return None
 
     def set_active_dataset(self, dataset_id: str) -> Optional[Dict[str, Any]]:

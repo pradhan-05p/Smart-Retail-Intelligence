@@ -14,8 +14,8 @@
 | **Phase 1** | **Dataset Discovery & Suitability Assessment** | 🟢 **COMPLETED** | Dataset profiler, canonical schema mapper, 8-task suitability evaluator, `POST /api/datasets/profile`, `GET /api/datasets/available` | 17/17 tests passing (100%) |
 | **Phase 2** | **Data Preprocessing and Validation** | 🟢 **COMPLETED** | Dynamic CSV upload ingestion, pre-flight suitability verification, 11-step cleaning pipeline, POS dataset adaptation (GUEST fallback), IQR outlier analysis, market basket input, `POST /api/preprocessing/upload`, `POST /api/preprocessing/run` | 26/26 tests passing (100%) |
 | **Universal Feature** | **Universal Dataset Upload, Cleaning & Feasibility Engine** | 🟢 **COMPLETED** | Dataset-independent ingestion, ColumnRoleDetector, 13-workload capability registry, UniversalCleaner with configurable cleaning plans, 6 required acceptance test cases | 36/36 tests passing (100%) |
-| **Phase 3** | **Exploratory Data Analysis & Business Insights** | ⏸️ **HOLDING** | Monthly trends, top products/countries, weekday distributions, descriptive stats | Held per user instruction |
-| **Phase 4** | Customer Segmentation & Repeat Purchase ML | ⚪ Pending | RFM log-scaled K-Means ($k=4$), temporal 30-day classification (LR & RF) | Dependent on Phase 3 |
+| **Phase 3** | **Exploratory Data Analysis & Business Insights** | 🟢 **COMPLETED** | Dynamic dataset resolver, overview KPIs, monthly/quarterly revenue trends with growth %, top products & categories, geography breakdown, day/hour seasonality, customer Pareto & spend distribution (with POS basket fallback), descriptive statistics, 7 REST endpoints | 9/9 tests passing (100%) |
+| **Phase 4** | **Customer Segmentation & Repeat Purchase ML** | 🟢 **COMPLETED** | POS suitability guardrails, RFM log-transformed StandardScaler K-Means ($k=4$), cluster profiling (Champions, Loyal, At Risk, Hibernating), 30-day temporal split without lookahead leakage, Baseline vs. Logistic Regression vs. Random Forest benchmarks, feature importances | 9/9 tests passing (100%) |
 | **Phase 5** | Market Basket Analysis Using Apriori | ⚪ Pending | MLxtend Apriori pipeline, support/confidence/lift mining, service code filtering | Dependent on Phase 2 |
 | **Phase 6** | Supabase PostgreSQL Star Schema & ETL | ⚪ Pending | `fact_sales` + 4 dimensions, migrations, idempotent bulk ETL loader | Dependent on Phase 2 |
 | **Phase 7** | FastAPI Backend Integration | ⚪ Pending | Integrated modular API, routers, CORS, Pydantic schemas, health checks | Dependent on Phase 3-6 |
@@ -108,4 +108,80 @@ All 6 required acceptance test cases implemented and verified in `tests/test_uni
 | **Case 5** | **Small Sample Size** | 3-row dataset | 🟢 PASSED | Does not crash; flags sample size limitations (< 5 rows) on EDA, correlation, and clustering. |
 | **Case 6** | **Invalid / Unsupported Uploads** | Empty file (0 bytes), `.pdf` format, corrupted non-tabular binary | 🟢 PASSED | Clear HTTP 400 error responses returned without crashing the engine. |
 
-**Full Test Suite Status:** **36 / 36 tests passing (100%)** across Phase 1, Phase 2, and Universal Pipeline.
+**Full Test Suite Status:** **45 / 45 tests passing (100%)** across Phase 1, Phase 2, Universal Pipeline, Phase 3, and Phase 4.
+
+---
+
+## 4. Phase 3: Exploratory Data Analysis & Business Insights Architecture
+
+### Dynamic Dataset Resolution (`DatasetResolver`)
+- Dynamically resolves either the currently active registered dataset, a specific `dataset_id`, or an in-memory DataFrame / explicit file path.
+- Automatically discovers semantic column roles across varying schemas:
+  - Timestamp / Date (`invoice_date`, `date`, `trans_date`)
+  - Revenue / Monetary (`total_revenue`, `total_sales`, `revenue_inr`, or computes `quantity * unit_price`)
+  - Quantity / Volume (`quantity`, `units_sold`)
+  - Product identifiers / Descriptions (`description`, `product_name`, `stock_code`)
+  - Geographic dimensions (`country`, `region`, `city`, `state`)
+  - Categories (`category`, `subcategory`, `department`)
+  - Customer identifiers (`customer_id`, `cust_id`)
+
+### Core Analytical Capabilities (`EDAEngine`)
+1. **Overview KPIs**: Total revenue, volume sold, unique transaction count, unique product count, customer count (or POS guest flag), Average Order Value (AOV), and start/end dates with total days covered.
+2. **Monthly & Quarterly Revenue Trends**: Monthly and quarterly aggregations with Month-over-Month (MoM) and Quarter-over-Quarter (QoQ) growth percentages, identifying peak and slowest performing retail months.
+3. **Top Products & Categories**: Top $N$ products by total revenue and total volume sold with percentage revenue share, plus category/subcategory distributions.
+4. **Geographic Breakdown**: Regional and country revenue shares, transaction counts, and average order values.
+5. **Temporal Seasonality**: Day of week distributions (Monday through Sunday) and hourly distributions (0 to 23) identifying peak shopping days and peak shopping hours.
+6. **Customer Distribution & Pareto 80/20**:
+   - For customer-tracked datasets: computes customer spend percentiles (mean, median, IQR), order frequency distributions, cumulative revenue share generated by the top 20% of accounts (Pareto principle test), and top 10 highest-value customers.
+   - For POS register datasets lacking customer accounts: gracefully falls back to transaction-level basket distributions without crashing.
+7. **Continuous Variable Descriptive Statistics**: Mean, std, median, min, max, Q1, Q3, IQR, skewness, kurtosis, and distribution shape classifications.
+8. **Cancellation & Return Analysis**: Detects cancellations from 'C' prefixes or order status flags and reports cancellation impact on gross vs. net revenue.
+
+---
+
+## 5. Phase 4: Customer Segmentation & Repeat Purchase Machine Learning Architecture
+
+### Customer RFM Segmentation (`RFMEngine`)
+- **Suitability Guardrails**: Prior to clustering, verifies presence of customer identifiers, purchase timestamps, monetary values, and at least 5 distinct non-guest customers. For POS datasets (e.g., store register uploads), returns structured `NOT_SUPPORTED` status with clear explanation instead of unhandled errors.
+- **RFM Metric Calculation**:
+  - **Recency ($R$)**: Days since last transaction relative to $\max(\text{Date}) + 1\text{ day}$.
+  - **Frequency ($F$)**: Count of distinct transactions per customer.
+  - **Monetary ($M$)**: Total revenue spend per customer.
+- **Log Transformation & Feature Normalization**: Normalizes right-skewed RFM distributions using $\ln(x + 1)$ and standardizes to zero mean and unit variance via `StandardScaler`.
+- **K-Means Clustering ($k=4$, `random_state=42`)**: Computes cluster centroids, inertia, and silhouette score.
+- **Academic Segment Archetypes**: Sorts clusters by composite business value score $(M + F - R)$ and assigns human-interpretable labels:
+  1. *Champions*: High-value, highly active buyers with recent transactions and substantial basket spend.
+  2. *Loyal Customers*: Regular buyers with steady frequency and moderate-to-high monetary value.
+  3. *At Risk*: Previously active or high-spending accounts that have not purchased recently.
+  4. *Hibernating / Inactive*: Long-inactive accounts with low order count and minimal spend.
+
+### Repeat Purchase Machine Learning (`RepeatPurchaseML`)
+- **Temporal Window Splitting (Zero Lookahead Leakage)**:
+  - Enforces strict chronological boundary: Cutoff date $T_{\text{cutoff}} = T_{\max} - 30\text{ days}$.
+  - Observation Window: $[\min(\text{Date}), T_{\text{cutoff}}]$.
+  - Prediction Window: $(T_{\text{cutoff}}, T_{\max}]$.
+- **Vectorized Feature Engineering**:
+  - Observation window features: `recency_days`, `tenure_days`, `frequency`, `monetary_total`, `monetary_avg`, `total_quantity`.
+  - Target variable $y$: Binary classification ($1$ if customer made $\ge 1$ purchase in forward 30-day window, $0$ otherwise).
+- **Academic Model Benchmarking**:
+  1. **Baseline Model**: Majority class classifier (`DummyClassifier(strategy="most_frequent")`) to establish true performance floor against class imbalance.
+  2. **Logistic Regression**: Linear model with `StandardScaler` and balanced class weights.
+  3. **Random Forest Classifier**: Non-linear ensemble (`n_estimators=100`, `max_depth=6`, `random_state=42`, `class_weight="balanced"`).
+- **Comprehensive Evaluation Metrics**: Test Accuracy, Precision, Recall, F1-Score, ROC-AUC score, Confusion Matrix (TP, FP, TN, FN), and Feature Importances (logistic odds ratios and random forest Gini importances).
+
+---
+
+## 6. API Route Matrix
+
+| Endpoint | Method | Phase | Purpose | Supports Dynamic Uploads |
+| :--- | :---: | :---: | :--- | :---: |
+| `/api/analytics/eda/overview` | `GET` | Phase 3 | Core overview KPIs, AOV, date range | Yes (`?dataset_id=...`) |
+| `/api/analytics/eda/trends` | `GET` | Phase 3 | Monthly & quarterly revenue trends with growth % | Yes |
+| `/api/analytics/eda/products` | `GET` | Phase 3 | Top products by revenue & volume, categories | Yes |
+| `/api/analytics/eda/geography` | `GET` | Phase 3 | Geographic revenue breakdown | Yes |
+| `/api/analytics/eda/seasonality` | `GET` | Phase 3 | Day-of-week & hourly shopping distributions | Yes |
+| `/api/analytics/eda/customer-distribution` | `GET` | Phase 3 | Customer spend, frequency, Pareto 80/20 | Yes (basket fallback if POS) |
+| `/api/analytics/eda/run` | `POST` | Phase 3 | Full comprehensive EDA report generation | Yes |
+| `/api/analytics/rfm/run` | `POST` | Phase 4 | K-Means RFM clustering ($k=4$), segment profiling | Yes (refusal on POS) |
+| `/api/analytics/rfm/segments` | `GET` | Phase 4 | Quick fetch of RFM segments and profiles | Yes |
+| `/api/analytics/repeat-purchase/train` | `POST` | Phase 4 | Train Baseline, LR, and RF 30-day classifiers | Yes (refusal on POS) |

@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "generated_at": "2026-10-23T21:23:59.787823",
+    "generated_at": "2026-10-23T21:54:13.681056",
     "file_info": {
       "filename": "online_retail_cleaned.csv",
       "file_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\processed\\online_retail_cleaned.csv",
@@ -143,10 +143,10 @@
       "missing_pct": 0.0
     },
     "invoice_date": {
-      "suggested_role": "transaction_identifier",
-      "confidence": 0.95,
-      "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
-      "data_type": "object",
+      "suggested_role": "timestamp",
+      "confidence": 0.92,
+      "reasoning": "Temporal format detected (date/time/timestamp).",
+      "data_type": "datetime",
       "is_constant": false,
       "is_high_cardinality": false,
       "unique_count": 34585,
@@ -1438,10 +1438,10 @@
         "missing_pct": 0.0
       },
       "invoice_date": {
-        "suggested_role": "transaction_identifier",
-        "confidence": 0.95,
-        "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
-        "data_type": "object",
+        "suggested_role": "timestamp",
+        "confidence": 0.92,
+        "reasoning": "Temporal format detected (date/time/timestamp).",
+        "data_type": "datetime",
         "is_constant": false,
         "is_high_cardinality": false,
         "unique_count": 34585,

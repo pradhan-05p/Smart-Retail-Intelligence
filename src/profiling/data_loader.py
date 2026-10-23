@@ -201,3 +201,10 @@ class DatasetLoader:
         metadata["is_sampled"] = sample_size is not None and sample_size > 0
 
         return df, metadata
+
+    @classmethod
+    def load_dataset(cls, source: Union[str, Path, BinaryIO], **kwargs) -> pd.DataFrame:
+        """Convenience method returning directly the loaded DataFrame."""
+        df, _ = cls.load_data(source, **kwargs)
+        return df
+

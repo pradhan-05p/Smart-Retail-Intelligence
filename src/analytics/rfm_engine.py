@@ -1,0 +1,267 @@
+"""
+Customer RFM (Recency, Frequency, Monetary) Segmentation Engine.
+Computes log-transformed, StandardScaler-normalized K-Means clustering (k=4)
+with academic reproducibility and transparent feasibility guardrails for arbitrary datasets.
+"""
+
+from typing import Dict, List, Optional, Any, Tuple
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+
+from src.analytics.dataset_resolver import DatasetResolver
+
+
+class RFMEngine:
+    """Performs customer RFM segmentation using unsupervised K-Means clustering."""
+
+    def __init__(self, df: pd.DataFrame, mappings: Optional[Dict[str, Optional[str]]] = None):
+        self.df = df.copy()
+        self.mappings = mappings or DatasetResolver.discover_column_roles(self.df)
+        self._prepare_data()
+
+    def _prepare_data(self):
+        """Prepares datatypes for RFM analysis."""
+        date_col = self.mappings.get("date_col")
+        if date_col and date_col in self.df.columns:
+            if not pd.api.types.is_datetime64_any_dtype(self.df[date_col]):
+                self.df[date_col] = pd.to_datetime(self.df[date_col], errors="coerce")
+
+        rev_col = self.mappings.get("revenue_col")
+        if rev_col and rev_col in self.df.columns:
+            self.df[rev_col] = pd.to_numeric(self.df[rev_col], errors="coerce").fillna(0.0)
+
+    def check_suitability(self) -> Dict[str, Any]:
+        """Verifies if dataset satisfies prerequisites for customer RFM segmentation."""
+        cust_col = self.mappings.get("customer_col")
+        date_col = self.mappings.get("date_col")
+        rev_col = self.mappings.get("revenue_col")
+
+        missing = []
+        if not cust_col or cust_col not in self.df.columns:
+            missing.append("customer_identifier")
+        if not date_col or date_col not in self.df.columns:
+            missing.append("timestamp")
+        if not rev_col or rev_col not in self.df.columns:
+            missing.append("monetary_measure")
+
+        if missing:
+            return {
+                "is_supported": False,
+                "status": "NOT_SUPPORTED",
+                "reason": f"Dataset is missing required dimensions for RFM segmentation: {', '.join(missing)}.",
+                "missing_fields": missing,
+                "recommendation": "Upload a dataset containing unique customer IDs, purchase timestamps, and transaction amounts (e.g. e-commerce transactions).",
+            }
+
+        valid_cust = self.df.dropna(subset=[cust_col, date_col, rev_col])
+        # Filter GUEST placeholders
+        non_guest = valid_cust[~valid_cust[cust_col].astype(str).str.startswith("GUEST_")]
+        n_unique_cust = int(non_guest[cust_col].nunique())
+
+        if n_unique_cust < 5:
+            return {
+                "is_supported": False,
+                "status": "NOT_SUPPORTED",
+                "reason": f"Dataset contains only {n_unique_cust} distinct non-guest customers (minimum 5 required for k=4 clustering).",
+                "missing_fields": ["sufficient_customer_population"],
+                "recommendation": "Customer segmentation requires a minimum sample of tracked customer accounts.",
+            }
+
+        return {
+            "is_supported": True,
+            "status": "SUPPORTED",
+            "customer_column": cust_col,
+            "date_column": date_col,
+            "revenue_column": rev_col,
+            "unique_customers": n_unique_cust,
+        }
+
+    def compute_rfm_table(self) -> pd.DataFrame:
+        """Calculates raw Recency, Frequency, and Monetary metrics for each customer."""
+        cust_col = self.mappings["customer_col"]
+        date_col = self.mappings["date_col"]
+        rev_col = self.mappings["revenue_col"]
+        trans_col = self.mappings.get("transaction_col")
+
+        valid_df = self.df.dropna(subset=[cust_col, date_col, rev_col]).copy()
+        # Exclude GUEST placeholders if real customers exist
+        non_guest = valid_df[~valid_df[cust_col].astype(str).str.startswith("GUEST_")]
+        clean_df = non_guest if not non_guest.empty else valid_df
+
+        # Reference date is max date + 1 day
+        ref_date = clean_df[date_col].max() + pd.Timedelta(days=1)
+
+        # Aggregate per customer
+        agg_kwargs = {
+            "recency": (date_col, lambda dates: int((ref_date - dates.max()).days)),
+            "monetary": (rev_col, "sum"),
+        }
+        if trans_col and trans_col in clean_df.columns:
+            agg_kwargs["frequency"] = (trans_col, "nunique")
+        else:
+            agg_kwargs["frequency"] = (cust_col, "count")
+
+        rfm = clean_df.groupby(cust_col, as_index=False).agg(**agg_kwargs)
+        # Ensure values are strictly non-negative
+        rfm["monetary"] = rfm["monetary"].clip(lower=0.01)
+        rfm["recency"] = rfm["recency"].clip(lower=1)
+        rfm["frequency"] = rfm["frequency"].clip(lower=1)
+
+        return rfm
+
+    def run_rfm_clustering(self, k: int = 4, random_state: int = 42) -> Dict[str, Any]:
+        """
+        Executes end-to-end K-Means customer segmentation on log-scaled, standardized RFM metrics.
+        
+        Args:
+            k: Number of clusters (default: 4 per DMDW benchmark)
+            random_state: Deterministic random seed for reproducibility
+            
+        Returns:
+            Structured cluster profiles, segment assignments, and evaluation metrics.
+        """
+        suitability = self.check_suitability()
+        if not suitability["is_supported"]:
+            return suitability
+
+        rfm = self.compute_rfm_table()
+        cust_col = self.mappings["customer_col"]
+
+        # 1. Log transform skewed features
+        rfm_log = pd.DataFrame()
+        rfm_log["recency_log"] = np.log1p(rfm["recency"])
+        rfm_log["frequency_log"] = np.log1p(rfm["frequency"])
+        rfm_log["monetary_log"] = np.log1p(rfm["monetary"])
+
+        # 2. Standardize features
+        scaler = StandardScaler()
+        scaled_features = scaler.fit_transform(rfm_log)
+
+        # 3. Fit K-Means
+        kmeans = KMeans(n_clusters=k, random_state=random_state, n_init=10)
+        clusters = kmeans.fit_predict(scaled_features)
+        rfm["cluster"] = clusters
+
+        # 4. Calculate silhouette score (using sample if large dataset for rapid response)
+        n_samples = len(scaled_features)
+        if n_samples > 10000:
+            sample_idx = np.random.RandomState(random_state).choice(n_samples, size=5000, replace=False)
+            sil_score = round(float(silhouette_score(scaled_features[sample_idx], clusters[sample_idx])), 4)
+        elif n_samples >= k + 1:
+            sil_score = round(float(silhouette_score(scaled_features, clusters)), 4)
+        else:
+            sil_score = 0.0
+
+        # 5. Cluster profiling and segment labeling
+        cluster_summary = rfm.groupby("cluster").agg(
+            customer_count=(cust_col, "count"),
+            mean_recency=("recency", "mean"),
+            median_recency=("recency", "median"),
+            mean_frequency=("frequency", "mean"),
+            median_frequency=("frequency", "median"),
+            mean_monetary=("monetary", "mean"),
+            total_monetary=("monetary", "sum"),
+        ).reset_index()
+
+        total_customers = len(rfm)
+        total_revenue = float(rfm["monetary"].sum())
+
+        # Sort clusters by composite business value score (F + M - R)
+        # to deterministically assign human-interpretable segment names
+        cluster_summary["score"] = (
+            (cluster_summary["mean_monetary"] / cluster_summary["mean_monetary"].max()) +
+            (cluster_summary["mean_frequency"] / cluster_summary["mean_frequency"].max()) -
+            (cluster_summary["mean_recency"] / cluster_summary["mean_recency"].max())
+        )
+        sorted_clusters = cluster_summary.sort_values("score", ascending=False)["cluster"].tolist()
+
+        # Canonical DMDW Segment Names mapped by relative composite score rank
+        segment_archetypes = [
+            {
+                "name": "Champions",
+                "description": "High-value, highly active buyers with recent transactions and substantial basket spend.",
+                "strategy": "Reward with VIP perks, exclusive previews, and loyalty tiers.",
+            },
+            {
+                "name": "Loyal Customers",
+                "description": "Regular buyers with moderate-to-high frequency and steady spending patterns.",
+                "strategy": "Upsell higher-margin products and incentivize higher basket frequency.",
+            },
+            {
+                "name": "At Risk",
+                "description": "Previously frequent or high-spending accounts that have not purchased recently.",
+                "strategy": "Re-engage with targeted win-back campaigns and personalized incentives.",
+            },
+            {
+                "name": "Hibernating / Inactive",
+                "description": "Long-inactive accounts with low order count and minimal lifetime spend.",
+                "strategy": "Low-cost automated re-activation campaigns or budget reallocation.",
+            },
+        ]
+
+        segment_mapping = {}
+        for idx, c_id in enumerate(sorted_clusters):
+            arch = segment_archetypes[min(idx, len(segment_archetypes) - 1)]
+            segment_mapping[c_id] = arch
+
+        rfm["segment_name"] = rfm["cluster"].map(lambda c: segment_mapping[c]["name"])
+
+        # Format output segments table
+        segments_output = []
+        for _, row in cluster_summary.iterrows():
+            c_id = int(row["cluster"])
+            arch = segment_mapping[c_id]
+            c_count = int(row["customer_count"])
+            c_rev = float(row["total_monetary"])
+
+            segments_output.append({
+                "cluster_id": c_id,
+                "segment_name": arch["name"],
+                "description": arch["description"],
+                "strategy": arch["strategy"],
+                "customer_count": c_count,
+                "customer_share_pct": round((c_count / max(total_customers, 1)) * 100, 2),
+                "total_revenue": round(c_rev, 2),
+                "revenue_share_pct": round((c_rev / max(total_revenue, 1e-9)) * 100, 2),
+                "mean_recency_days": round(float(row["mean_recency"]), 1),
+                "median_recency_days": round(float(row["median_recency"]), 1),
+                "mean_frequency_orders": round(float(row["mean_frequency"]), 2),
+                "median_frequency_orders": round(float(row["median_frequency"]), 1),
+                "mean_monetary_spend": round(float(row["mean_monetary"]), 2),
+            })
+
+        # Sort output by revenue descending
+        segments_output.sort(key=lambda s: s["total_revenue"], reverse=True)
+
+        # Preview customer assignments (top 20)
+        sample_assignments = []
+        for _, row in rfm.head(20).iterrows():
+            sample_assignments.append({
+                "customer_id": str(row[cust_col]),
+                "recency": int(row["recency"]),
+                "frequency": int(row["frequency"]),
+                "monetary": round(float(row["monetary"]), 2),
+                "cluster": int(row["cluster"]),
+                "segment_name": str(row["segment_name"]),
+            })
+
+        return {
+            "is_supported": True,
+            "status": "SUCCESS",
+            "model_metadata": {
+                "algorithm": "K-Means",
+                "k_clusters": k,
+                "random_state": random_state,
+                "feature_scaling": "StandardScaler",
+                "log_transformed": True,
+                "inertia": round(float(kmeans.inertia_), 2),
+                "silhouette_score": sil_score,
+                "total_customers_clustered": total_customers,
+                "total_revenue_clustered": round(total_revenue, 2),
+            },
+            "segments": segments_output,
+            "sample_customer_assignments": sample_assignments,
+        }

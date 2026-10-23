@@ -9,6 +9,7 @@ import datetime
 from src.config import settings
 from src.app.routers.datasets import router as datasets_router
 from src.app.routers.preprocessing import router as preprocessing_router
+from src.app.routers.analytics import router as analytics_router
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -30,6 +31,7 @@ app.add_middleware(
 # Mount Routers
 app.include_router(datasets_router, prefix=settings.API_V1_STR)
 app.include_router(preprocessing_router, prefix=settings.API_V1_STR)
+app.include_router(analytics_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/", tags=["Root"])

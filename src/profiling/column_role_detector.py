@@ -72,8 +72,8 @@ class ColumnRoleDetector:
                     results[col]["is_user_override"] = True
                 continue
 
-            # 2. Check for Transaction / Invoice ID
-            if any(k in norm_name for k in ["invoice", "invoiceno", "transaction", "transid", "receipt", "orderid"]):
+            # 2. Check for Transaction / Invoice ID (excluding temporal columns like Transaction_Date)
+            if any(k in norm_name for k in ["invoice", "invoiceno", "transaction", "transid", "receipt", "orderid"]) and not any(d in norm_name for d in ["date", "time", "timestamp", "day", "month", "year"]):
                 results[col] = {
                     "suggested_role": ROLE_TRANSACTION_ID,
                     "confidence": 0.95,
@@ -153,8 +153,8 @@ class ColumnRoleDetector:
                     results[col]["is_user_override"] = True
                 continue
 
-            # 6. Check for Monetary Measure (Price, Revenue, Amount, Cost)
-            if any(k in norm_name for k in ["price", "cost", "revenue", "amount", "sales", "fare", "rate", "fee"]):
+            # 6. Check for Monetary Measure (Price, Revenue, Amount, Cost, Profit, Margin, INR, USD)
+            if any(k in norm_name for k in ["price", "cost", "revenue", "amount", "sales", "fare", "rate", "fee", "profit", "margin", "inr", "usd"]):
                 is_num = pd.api.types.is_numeric_dtype(series) or (
                     pd.to_numeric(valid_values.head(20), errors="coerce").notna().mean() >= 0.8
                 )
