@@ -120,7 +120,9 @@ def test_olap_operations_rollup_drilldown_dice_slice():
     # Pivot
     pivot_res = engine.get_olap_data(operation="pivot")
     assert pivot_res["operation"] == "pivot"
-    assert pivot_res["records_count"] == 0
+    assert pivot_res["records_count"] > 0
+    assert "data" in pivot_res and len(pivot_res["data"]) > 0
+    assert "pivot_matrix" in pivot_res
 
 
 def test_olap_invalid_date_range_rejected():

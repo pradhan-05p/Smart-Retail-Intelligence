@@ -169,33 +169,6 @@ class RFMEngine:
         total_customers = len(rfm)
         total_revenue = float(rfm["monetary"].sum())
 
-        # Identify active vs lapsed clusters using overall median recency
-        dataset_median_recency = float(rfm["recency"].median())
-
-        # Split clusters into active (recent buyers) and lapsed (inactive/at-risk)
-        active_clusters = cluster_summary[cluster_summary["median_recency"] <= dataset_median_recency].copy()
-        lapsed_clusters = cluster_summary[cluster_summary["median_recency"] > dataset_median_recency].copy()
-
-        # Score active clusters by F + M (higher value = Champions, followed by Loyal)
-        if not active_clusters.empty:
-            active_clusters["val"] = (
-                active_clusters["mean_monetary"] / active_clusters["mean_monetary"].max() +
-                active_clusters["mean_frequency"] / active_clusters["mean_frequency"].max()
-            )
-            sorted_active = active_clusters.sort_values("val", ascending=False)["cluster"].tolist()
-        else:
-            sorted_active = []
-
-        # Score lapsed clusters by past value (higher value = At Risk, lowest = Hibernating)
-        if not lapsed_clusters.empty:
-            lapsed_clusters["val"] = (
-                lapsed_clusters["mean_monetary"] / lapsed_clusters["mean_monetary"].max() +
-                lapsed_clusters["mean_frequency"] / lapsed_clusters["mean_frequency"].max()
-            )
-            sorted_lapsed = lapsed_clusters.sort_values("val", ascending=False)["cluster"].tolist()
-        else:
-            sorted_lapsed = []
-
         segment_archetypes = {
             "champions": {
                 "name": "Champions",
@@ -219,30 +192,37 @@ class RFMEngine:
             },
         }
 
+        # Deterministically order clusters by recency and monetary/frequency value
+        sorted_by_recency = cluster_summary.sort_values("median_recency", ascending=True)["cluster"].tolist()
+
+        def fm_score(cid):
+            c_row = cluster_summary[cluster_summary["cluster"] == cid].iloc[0]
+            m_norm = c_row["mean_monetary"] / max(cluster_summary["mean_monetary"].max(), 1.0)
+            f_norm = c_row["mean_frequency"] / max(cluster_summary["mean_frequency"].max(), 1.0)
+            return m_norm + f_norm
+
+        half = max(len(sorted_by_recency) // 2, 1)
+        active_cids = sorted_by_recency[:half]
+        lapsed_cids = sorted_by_recency[half:]
+
+        active_cids.sort(key=fm_score, reverse=True)
+        lapsed_cids.sort(key=fm_score, reverse=True)
+
+        ordered_archetypes = [
+            segment_archetypes["champions"],
+            segment_archetypes["loyal"],
+            segment_archetypes["at_risk"],
+            segment_archetypes["hibernating"],
+        ]
+
+        assigned_order = active_cids + lapsed_cids
         segment_mapping = {}
-        # Assign Champions & Loyal to active clusters
-        if len(sorted_active) >= 2:
-            segment_mapping[sorted_active[0]] = segment_archetypes["champions"]
-            for cid in sorted_active[1:]:
-                segment_mapping[cid] = segment_archetypes["loyal"]
-        elif len(sorted_active) == 1:
-            segment_mapping[sorted_active[0]] = segment_archetypes["champions"]
+        for idx, cid in enumerate(assigned_order):
+            segment_mapping[cid] = ordered_archetypes[idx % len(ordered_archetypes)]
 
-        # Assign At Risk & Hibernating to lapsed clusters
-        if len(sorted_lapsed) >= 2:
-            segment_mapping[sorted_lapsed[0]] = segment_archetypes["at_risk"]
-            for cid in sorted_lapsed[1:]:
-                segment_mapping[cid] = segment_archetypes["hibernating"]
-        elif len(sorted_lapsed) == 1:
-            segment_mapping[sorted_lapsed[0]] = segment_archetypes["at_risk"]
-
-        # Fallback for unmapped clusters (if any)
-        for cid in cluster_summary["cluster"].tolist():
-            if cid not in segment_mapping:
-                segment_mapping[cid] = segment_archetypes["loyal"]
-
-        # Refined individual customer segment: Champions MUST have recency <= 180 days.
-        # Customers with long recency (e.g. customer 12346 at 326 days) are semantically At Risk.
+        # Recency guardrail: Champions MUST have recent transactions (recency <= 180 days).
+        # Lapsed or dormant buyers with historical spending (e.g. Customer 12346 with recency 326d)
+        # must be classified as At Risk, never Champions.
         def _get_customer_segment(row):
             base_name = segment_mapping[row["cluster"]]["name"]
             if base_name == "Champions" and row["recency"] > 180:

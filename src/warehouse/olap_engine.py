@@ -94,6 +94,10 @@ class OLAPEngine:
                 frame["day_of_week"] = frame["invoice_date"].dt.day_name()
             if "year_month" not in frame.columns:
                 frame["year_month"] = frame["invoice_date"].dt.strftime("%Y-%m")
+            if "quarter" not in frame.columns:
+                frame["quarter"] = frame["invoice_date"].dt.to_period("Q").astype(str)
+            if "year" not in frame.columns:
+                frame["year"] = frame["invoice_date"].dt.year.astype(str)
 
         # Standardize geography (country / region)
         if "country" in frame.columns and "region" not in frame.columns:
@@ -370,8 +374,17 @@ class OLAPEngine:
             x_c = x_coords[x_label]
             y_c = y_coords[y_label]
             z_c = z_coords[z_label]
-            val = float(row[metric])
-            intensity = float(np.log1p(abs(val)) / log_max_metric) if log_max_metric > 0 else 0.0
+            try:
+                val = float(row[metric])
+                if np.isnan(val) or np.isinf(val):
+                    val = 0.0
+            except Exception:
+                val = 0.0
+
+            if log_max_metric > 0 and val > 0:
+                intensity = float(np.clip(np.log1p(abs(val)) / log_max_metric, 0.0, 1.0))
+            else:
+                intensity = 0.0
 
             payload.append({
                 "x_label": x_label,
@@ -418,6 +431,17 @@ class OLAPEngine:
         - Dice: extract sub-cube conditioned on range filters across multiple dimensions.
         - Pivot: reorient dimensions for cross-tabular perspective.
         """
+        if date_from and isinstance(date_from, str):
+            try:
+                date_from = pd.to_datetime(date_from).date()
+            except Exception:
+                date_from = None
+        if date_to and isinstance(date_to, str):
+            try:
+                date_to = pd.to_datetime(date_to).date()
+            except Exception:
+                date_to = None
+
         if date_from and date_to and date_from > date_to:
             raise HTTPException(
                 status_code=422,
@@ -462,19 +486,6 @@ class OLAPEngine:
             if date_to:
                 filtered = filtered.loc[filtered[date_col].dt.date <= date_to]
 
-        # Pivot operation is handled in 3D visualization
-        if operation == "pivot":
-            return {
-                "operation": operation,
-                "region_filter": region,
-                "category_filter": category,
-                "date_from": date_from.isoformat() if date_from else None,
-                "date_to": date_to.isoformat() if date_to else None,
-                "records_count": 0,
-                "data": [],
-                "message": "Pivot is handled on the 3D cube view.",
-            }
-
         # Determine dimensions based on operation
         if operation == "drilldown":
             if date_col and filtered[date_col].notna().any():
@@ -484,6 +495,9 @@ class OLAPEngine:
             dimensions = ["label"]
         elif operation == "dice":
             dimensions = ["region", "category"]
+        elif operation == "pivot":
+            # Genuine analytical Pivot: cross-dimensional rotation (Category by Region)
+            dimensions = ["category", "region"]
         elif operation == "slice":
             if slice_dimension == "region":
                 filtered = filtered.assign(label=filtered["region"])
@@ -525,12 +539,33 @@ class OLAPEngine:
                 if operation == "dice":
                     item.update({"region": str(row["region"]), "category": str(row["category"])})
                     item["label"] = f"{item['region']} · {item['category']}"
+                elif operation == "pivot":
+                    item.update({"category": str(row["category"]), "region": str(row["region"])})
+                    item["label"] = f"{item['category']} ⇄ {item['region']}"
                 else:
                     item["label"] = str(row["label"])
                 results.append(item)
 
             if operation == "drilldown":
                 results = results[-30:]
+
+        pivot_matrix = None
+        if operation == "pivot" and not filtered.empty:
+            try:
+                pt = filtered.pivot_table(
+                    index="category",
+                    columns="region",
+                    values="total_revenue",
+                    aggfunc="sum",
+                    fill_value=0.0,
+                ).round(2)
+                pivot_matrix = {
+                    "rows": [str(r) for r in pt.index.tolist()],
+                    "columns": [str(c) for c in pt.columns.tolist()],
+                    "matrix": pt.values.tolist(),
+                }
+            except Exception:
+                pivot_matrix = None
 
         return {
             "operation": operation,
@@ -540,6 +575,7 @@ class OLAPEngine:
             "date_to": date_to.isoformat() if date_to else None,
             "records_count": len(results),
             "data": results,
+            "pivot_matrix": pivot_matrix,
         }
 
     def get_filter_options(self) -> dict[str, Any]:

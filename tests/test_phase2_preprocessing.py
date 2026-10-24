@@ -382,4 +382,57 @@ def test_api_delete_dataset(client: TestClient, tmp_path):
     registry.set_active_dataset("online_retail_ii")
 
 
+def test_data_quality_audit_endpoint_benchmark(client: TestClient):
+    """
+    Phase 3: Verifies the Data Quality & Preprocessing Audit endpoint for the benchmark dataset.
+    Ensures 8 Before/After overview metrics, 11-step transformation breakdown,
+    retention rate, and quality improvement metrics are returned.
+    """
+    res = client.get("/api/preprocessing/audit?dataset_id=online_retail_ii")
+    assert res.status_code == 200
+    data = res.json()
+
+    assert data["dataset_id"] == "online_retail_ii"
+    assert data["cleaning_status"] == "cleaned"
+
+    # KPIs
+    kpis = data["kpis"]
+    assert kpis["raw_records"] == 1067371
+    assert kpis["cleaned_records"] == 779425
+    assert kpis["removed_records"] == 287946
+    assert kpis["retention_rate_pct"] == 73.02
+
+    # Overview comparison metrics
+    overview = data["overview"]
+    for expected_key in [
+        "total_records", "total_columns", "missing_values", "duplicate_records",
+        "invalid_records", "unique_customers", "unique_products", "date_range"
+    ]:
+        assert expected_key in overview
+        assert "before" in overview[expected_key]
+        assert "after" in overview[expected_key]
+        assert "change" in overview[expected_key]
+
+    assert overview["total_records"]["before"] == 1067371
+    assert overview["total_records"]["after"] == 779425
+    assert overview["total_columns"]["before"] == 8
+    assert overview["total_columns"]["after"] == 19
+
+    # Transformation steps breakdown
+    steps = data["transformation_steps"]
+    assert len(steps) == 11
+    assert steps[0]["step"] == 1
+    assert steps[0]["operation"] == "Original Dataset Ingestion"
+    assert steps[-1]["step"] == 11
+    assert steps[-1]["rows_after"] == 779425
+
+    # Quality improvements
+    improvements = data["quality_improvements"]
+    assert improvements["missing_value_reduction_pct"] == 100.0
+    assert improvements["duplicate_reduction_pct"] == 100.0
+    assert improvements["invalid_record_reduction_pct"] == 100.0
+    assert "Non-destructive IQR" in improvements["outlier_retention_policy"]
+
+
+
 

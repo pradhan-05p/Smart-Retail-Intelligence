@@ -22,12 +22,48 @@
     },
     "cleaning_status": "cleaned",
     "olap_ready": true,
-    "is_active_for_olap": true,
+    "is_active_for_olap": false,
     "metrics": {
       "cleaned_rows": 779425,
       "unique_invoices": 36969,
       "unique_customers": 5878,
       "total_revenue": 17374804.27
+    }
+  },
+  "retail_user_behavior_100k": {
+    "dataset_id": "retail_user_behavior_100k",
+    "name": "retail_user_behavior_100k.csv",
+    "created_at": "2026-10-25T01:17:46.665373",
+    "updated_at": "2026-10-25T01:17:46.665373",
+    "raw_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\raw\\retail_user_behavior_100k_retail_user_behavior_100k.csv",
+    "cleaned_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\processed\\retail_user_behavior_100k_cleaned.csv",
+    "basket_path": null,
+    "format": ".csv",
+    "size_bytes": 11846895,
+    "can_be_analyzed": true,
+    "suitability_summary": {
+      "descriptive_statistics_eda": "Supported",
+      "correlation_analysis": "Supported",
+      "time_series_analysis": "Supported",
+      "product_sales_analysis": "Supported",
+      "customer_rfm_segmentation": "Supported with limitations",
+      "kmeans_clustering": "Supported",
+      "repeat_purchase_prediction": "Supported",
+      "market_basket_apriori": "Not supported",
+      "classification": "Needs user confirmation",
+      "regression": "Supported",
+      "clustering": "Supported",
+      "star_schema_warehousing": "Not supported",
+      "olap_multidimensional_analysis": "Supported with limitations"
+    },
+    "cleaning_status": "cleaned",
+    "olap_ready": true,
+    "is_active_for_olap": true,
+    "metrics": {
+      "initial_rows": 108584,
+      "cleaned_rows": 108584,
+      "rows_removed": 0,
+      "dataset_domain": "retail_transaction"
     }
   }
 }

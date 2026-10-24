@@ -361,7 +361,8 @@ Supported Multidimensional Operations:
 - **Drill-Down:** Disaggregates measures to lower conceptual levels (e.g., year $\rightarrow$ quarter $\rightarrow$ month).
 - **Slice:** Fixes one dimension to a single coordinate (e.g., `country = 'United Kingdom'`).
 - **Dice:** Filters two or more dimensions simultaneously across sub-ranges.
-- **3D Cube Coordinates:** Projects aggregated cells into $(X, Y, Z)$ normalized 3D space with bounding metrics for WebGL rendering.
+- **Pivot:** Genuine analytical two-dimensional cross-tabulation matrix (`Category` $\times$ `Region` with subtotal rows and columns) computed via Pandas cross-tabulation or SQL group aggregation.
+- **3D Cube Coordinates:** Projects aggregated cells into $(X, Y, Z)$ normalized 3D space with bounding metrics and clamped emissive intensity ($[0.0, 1.0]$) for WebGL rendering.
 
 ---
 
@@ -391,6 +392,7 @@ All routes are mounted under the `/api` prefix.
 | `POST` | `/api/preprocessing/upload` | Runs 11-step retail pipeline on uploaded file |
 | `POST` | `/api/preprocessing/run` | Runs pipeline on existing local file |
 | `GET` | `/api/preprocessing/report` | Returns cleaning audit summary and data quality report |
+| `GET` | `/api/preprocessing/audit` | Returns verified Before vs After dataset cleaning metrics, step-by-step transformation breakdown, retention rate %, and quality improvements |
 | `GET` | `/api/preprocessing/status` | Returns OLAP readiness and active dataset metadata |
 | `GET` | `/api/preprocessing/datasets` | Lists all registered datasets in catalog |
 | `POST` | `/api/preprocessing/set-active/{dataset_id}` | Sets active dataset for OLAP and analytics |
@@ -429,6 +431,7 @@ All routes are mounted under the `/api` prefix.
 | `GET` | `/api/olap/config` | Retrieves available dimensions, hierarchies, and metrics |
 | `POST` | `/api/olap/query` | Executes slice, dice, rollup, or drilldown queries |
 | `POST` | `/api/olap/cube/3d-data` | Generates 3D cell coordinates and metrics for WebGL |
+| `GET` | `/api/olap/analytics` | Executes roll-up, drill-down, slice, dice, and pivot aggregations |
 | `GET` | `/api/olap/dimensions` | Lists dimensional values for UI filter dropdowns |
 | `POST` | `/api/olap/upload` | Uploads CSV directly for ad-hoc OLAP cube analysis |
 
@@ -439,7 +442,7 @@ All routes are mounted under the `/api` prefix.
 The frontend is served from `src/app/static/`:
 - **HTML:** [`index.html`](src/app/static/index.html) — Semantic HTML5 layout with accessible navigation, modal dialogs, and 3D canvas viewport.
 - **CSS:** [`styles.css`](src/app/static/styles.css) — Custom emerald-green design system (`#059669`, `#10b981`, `#ecfdf5`), dark glassmorphism, responsive data grids, and button variants.
-- **JavaScript:** [`app.js`](src/app/static/app.js) — Single-page application logic, Chart.js visualizations, Three.js WebGL scene management, and dynamic state reactivity.
+- **JavaScript:** [`app.js`](src/app/static/app.js) — Single-page application logic, Chart.js visualizations, Three.js WebGL scene management with auto-pausing on tab switch, and dynamic state reactivity.
 
 ### Dashboard Tabs
 
@@ -447,23 +450,30 @@ The frontend is served from `src/app/static/`:
    - KPI summary cards with dynamic `#data-badge` validation.
    - Monthly and quarterly revenue trajectory charts.
    - Top SKU rankings, geographic tables, and hourly seasonality heatmaps.
-2. **Tab 2 — Customer Segments (RFM):**
+2. **Tab 2 — Data Quality & Preprocessing Audit:**
+   - Before vs. After cleaning comparison matrix (records, columns, nulls, duplicates, invalid records, customers, products, dates).
+   - Dataset retention rate KPI card and progress bar indicator.
+   - Quality improvement metrics (100% missing value handled, 100% deduplicated, 100% invalid records pruned, non-destructive IQR outlier policy).
+   - Step-by-step 11-stage pipeline transformation breakdown table.
+3. **Tab 3 — Customer Segments (RFM):**
    - Cluster distribution cards (Champions, Loyal, At Risk, Hibernating).
    - Recency vs. Frequency scatter representations.
-   - Customer profile tables with semantic classification tags.
-3. **Tab 3 — Repeat Purchase ML:**
+   - Customer profile tables with semantic classification tags and strict recency guardrails.
+4. **Tab 4 — Repeat Purchase ML:**
    - 30-day temporal observation model comparisons.
    - Empirical Dummy Baseline vs. Logistic Regression vs. Random Forest.
    - Normalized feature importance bars (summing to 100.0%) and confusion matrix.
-4. **Tab 4 — Market Basket Analysis:**
+5. **Tab 5 — Market Basket Analysis:**
    - Interactive Support and Confidence slider controls.
    - Association rule table with Sort by Lift, Support, or Confidence.
    - Frequent itemset bundles and cross-sell recommendation cards.
-5. **Tab 5 — Interactive 3D OLAP Cube Visualizer:**
+6. **Tab 6 — Interactive 3D OLAP Cube Visualizer:**
    - Real-time Three.js WebGL rendering of multidimensional cube cells.
    - Interactive X, Y, Z axis dimension selectors (Time, Product, Customer, Geography).
-   - Mouse hover cell picking with tooltip displaying exact dimension values and revenue.
-   - Cell inspection panel with dynamic slice aggregation table and 2D bar chart.
+   - Duplicate axis auto-swap prevention and empty-cell raycast detection ("No transactions").
+   - Mouse hover cell picking with tooltip displaying exact dimension values, orders, and revenue.
+   - Cell inspection panel with dynamic slice/pivot aggregation table and 2D bar chart.
+   - WebGL resource disposal on re-render and animation loop pausing when switching tabs to prevent GPU leaks.
 
 ---
 

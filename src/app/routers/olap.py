@@ -17,6 +17,17 @@ from src.warehouse.olap_engine import OLAPEngine
 router = APIRouter(tags=["Phase 9: SQL & In-Memory OLAP Engine"])
 
 
+def parse_query_date(val: Any) -> date | None:
+    if val is None or val == "" or str(val).strip() == "" or str(val).strip().lower() == "null":
+        return None
+    if isinstance(val, date):
+        return val
+    try:
+        return pd.to_datetime(val).date()
+    except Exception:
+        return None
+
+
 @router.get("/olap/cube-config", summary="Get 3D OLAP Cube Dimensions & Metrics")
 @router.get("/cube-config", include_in_schema=False)
 def get_cube_config(
@@ -41,12 +52,14 @@ def get_3d_olap_data(
     operation: str = Query("rollup", description="OLAP operation: rollup, drilldown, slice, dice, pivot"),
     region: str = Query("All", description="Region or country filter"),
     category: str = Query("All", description="Product category filter"),
-    date_from: date | None = Query(None, description="Filter on or after date"),
-    date_to: date | None = Query(None, description="Filter on or before date"),
+    date_from: str | None = Query(None, description="Filter on or after date"),
+    date_to: str | None = Query(None, description="Filter on or before date"),
     dataset_id: str | None = Query(None, description="Optional dataset ID"),
 ) -> dict[str, Any]:
     """Generate 3D spatial voxel coordinates (x, y, z), labels, and log-scaled intensity."""
     engine = OLAPEngine(dataset_id=dataset_id)
+    parsed_date_from = parse_query_date(date_from)
+    parsed_date_to = parse_query_date(date_to)
     return engine.get_3d_olap_data(
         x_dim=x_dim,
         y_dim=y_dim,
@@ -59,8 +72,8 @@ def get_3d_olap_data(
         operation=operation,
         region=region,
         category=category,
-        date_from=date_from,
-        date_to=date_to,
+        date_from=parsed_date_from,
+        date_to=parsed_date_to,
     )
 
 
@@ -72,8 +85,8 @@ def get_olap_analytics(
     ),
     region: str = Query("All", description="Region or country code, or 'All'."),
     category: str = Query("All", description="Product category or 'All'."),
-    date_from: date | None = Query(None, description="Filter transactions on/after this date."),
-    date_to: date | None = Query(None, description="Filter transactions on/before this date."),
+    date_from: str | None = Query(None, description="Filter transactions on/after this date."),
+    date_to: str | None = Query(None, description="Filter transactions on/before this date."),
     slice_dimension: Literal["region", "category", "month"] = Query(
         "category", description="Dimension to group by for slice operation."
     ),
@@ -81,12 +94,14 @@ def get_olap_analytics(
 ) -> dict[str, Any]:
     """Execute Rollup, Drill-down, Slice, Dice, or Pivot on the dataset."""
     engine = OLAPEngine(dataset_id=dataset_id)
+    parsed_date_from = parse_query_date(date_from)
+    parsed_date_to = parse_query_date(date_to)
     return engine.get_olap_data(
         operation=operation,
         region=region,
         category=category,
-        date_from=date_from,
-        date_to=date_to,
+        date_from=parsed_date_from,
+        date_to=parsed_date_to,
         slice_dimension=slice_dimension,
     )
 
