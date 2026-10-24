@@ -216,19 +216,26 @@ class DatasetResolver:
                 mappings["transaction_col"] = c
                 break
 
-        # 7. Product Identifier / Name
+        # 7. Product SKU / Code (Stable Identifier - 4,631 SKUs)
         for c in cols:
+            r = roles_dict.get(c, {}).get("suggested_role")
             n = norm_map[c]
-            if any(k in n for k in ["description", "productname", "itemname", "product", "item", "article", "goods", "merchandise", "title"]):
+            if r == ROLE_PRODUCT_ID or any(k in n for k in ["stockcode", "productid", "itemid", "sku", "productcode", "partnumber"]):
                 mappings["product_col"] = c
                 break
-        if not mappings["product_col"]:
-            for c in cols:
-                r = roles_dict.get(c, {}).get("suggested_role")
-                n = norm_map[c]
-                if r == ROLE_PRODUCT_ID or any(k in n for k in ["stockcode", "productid", "itemid", "sku", "product", "item", "article"]):
-                    mappings["product_col"] = c
-                    break
+
+        # Description / Title (Product Name - 5,241 Descriptions)
+        for c in cols:
+            n = norm_map[c]
+            if any(k in n for k in ["description", "productname", "itemname", "productdesc", "title", "goods", "merchandise"]):
+                mappings["description_col"] = c
+                break
+
+        # Fallbacks: if product_col is missing, use description; if description is missing, use product_col
+        if not mappings["product_col"] and mappings.get("description_col"):
+            mappings["product_col"] = mappings["description_col"]
+        elif not mappings.get("description_col") and mappings.get("product_col"):
+            mappings["description_col"] = mappings["product_col"]
 
         # Fallback for 2-column datasets (e.g. TID, Item)
         if (not mappings["transaction_col"] or not mappings["product_col"]) and len(cols) == 2:

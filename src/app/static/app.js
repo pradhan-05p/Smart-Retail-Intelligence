@@ -59,6 +59,7 @@ function initTabs() {
       btn.classList.add('active');
       const pane = document.getElementById(btn.dataset.tab);
       if (pane) pane.classList.add('active');
+      if (btn.dataset.tab === 'pane-olap') onOlapTabActive();
     });
   });
 }
@@ -74,27 +75,100 @@ async function loadDatasets() {
     if (!sel) return;
     sel.innerHTML = '<option value="">Select dataset…</option>';
 
-    const activeId = state.datasetId || json.active_dataset_id;
-    (json.datasets || []).forEach(d => {
+    const datasets = json.datasets || [];
+    if (datasets.length === 0) {
+      state.datasetId = null;
+      state.datasetName = null;
+      setStatus('No datasets registered');
+      return;
+    }
+
+    let foundActive = false;
+    const targetId = state.datasetId || json.active_dataset_id;
+
+    datasets.forEach(d => {
       const opt = document.createElement('option');
       opt.value = d.dataset_id;
       opt.textContent = `${d.name} (${d.dataset_id})`;
-      if (d.dataset_id === activeId || (!activeId && d.is_active_for_olap)) {
+      if (d.dataset_id === targetId || (!targetId && d.is_active_for_olap)) {
         opt.selected = true;
         state.datasetId = d.dataset_id;
         state.datasetName = d.name;
         setStatus(d.name);
+        foundActive = true;
       }
       sel.appendChild(opt);
     });
 
+    if (!foundActive && datasets.length > 0) {
+      sel.options[1].selected = true;
+      state.datasetId = datasets[0].dataset_id;
+      state.datasetName = datasets[0].name;
+      setStatus(datasets[0].name);
+    }
+
     sel.onchange = (e) => {
       if (e.target.value) activateDataset(e.target.value);
     };
-  } catch {
+  } catch (err) {
+    console.error('loadDatasets error:', err);
     setStatus('No datasets registered');
   }
 }
+
+function initDatasetControls() {
+  const btnRemove = $('#btn-remove-dataset');
+  if (!btnRemove) return;
+
+  btnRemove.addEventListener('click', async () => {
+    const sel = $('#dataset-select');
+    const dsId = sel?.value || state.datasetId;
+    if (!dsId) {
+      alert('Please select a dataset from the dropdown to remove.');
+      return;
+    }
+
+    const selectedOption = sel ? sel.options[sel.selectedIndex] : null;
+    const dsLabel = selectedOption ? selectedOption.textContent : dsId;
+
+    if (!confirm(`Are you sure you want to remove "${dsLabel}" from the dataset list?`)) {
+      return;
+    }
+
+    btnRemove.disabled = true;
+    const originalContent = btnRemove.innerHTML;
+    btnRemove.innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+      Removing…
+    `;
+
+    try {
+      await api(`${API}/preprocessing/datasets/${encodeURIComponent(dsId)}`, {
+        method: 'DELETE',
+      });
+
+      if (state.datasetId === dsId) {
+        state.datasetId = null;
+        state.datasetName = null;
+      }
+
+      await loadDatasets();
+
+      if (state.datasetId) {
+        await refreshAll();
+      } else {
+        setStatus('No dataset active');
+      }
+    } catch (err) {
+      console.error('Failed to remove dataset:', err);
+      alert(`Could not remove dataset: ${err.message || 'Server error'}`);
+    } finally {
+      btnRemove.disabled = false;
+      btnRemove.innerHTML = originalContent;
+    }
+  });
+}
+
 
 function setLoadingState() {
   $('#kpi-revenue').textContent = '…';
@@ -147,11 +221,15 @@ async function activateDataset(id) {
   setLoadingState();
 
   try {
-    await api(`${API}/preprocessing/datasets/${id}/activate`, { method: 'POST' });
-    setStatus(name);
+    const res = await api(`${API}/preprocessing/datasets/${id}/activate`, { method: 'POST' });
+    if (res.status === 'success' || res.dataset_id) {
+      setStatus(name);
+    } else {
+      setStatus(name);
+    }
   } catch (err) {
-    console.warn('Dataset activate notification:', err);
-    setStatus(name);
+    console.error('Dataset activation error:', err);
+    setStatus(`Error activating: ${err.message || 'Check dataset registration'}`);
   }
   await refreshAll();
 }
@@ -268,6 +346,17 @@ async function loadEDA() {
       $('#date-range').textContent = `${s} → ${e} (${d.temporal_range.total_days_span} days)`;
     } else {
       $('#date-range').textContent = 'Non-temporal dataset';
+    }
+
+    const badge = $('#data-badge');
+    if (badge) {
+      if (d.has_customer_tracking) {
+        badge.textContent = 'Cleaned & Validated';
+        badge.className = 'badge badge-green';
+      } else {
+        badge.textContent = 'POS Mode (Guest Fallback)';
+        badge.className = 'badge badge-amber';
+      }
     }
   } catch (err) {
     console.error('KPI error:', err);
@@ -653,6 +742,637 @@ async function searchRec() {
 }
 
 // ══════════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════════════
+// MODULE 7: 3D OLAP Cube Visualizer & Multidimensional Engine
+// ══════════════════════════════════════════════════════════════════════
+
+let olapScene, olapCamera, olapRenderer, olapControls;
+let olapCubeGroup = null;
+let olapMeshes = [];
+let hoveredMesh = null;
+let olapRaycaster, olapPointer;
+let olapInitialized = false;
+let olapClock = null;
+let olapPointerDown = false;
+
+const olapState = {
+  config: null,
+  axes: { x: null, y: null, z: null, metric: 'total_revenue' },
+  operation: 'rollup',
+  region: 'All',
+  category: 'All',
+  dateFrom: '',
+  dateTo: '',
+  activeSlice: null,
+  cubeData: null
+};
+
+function formatDimName(name) {
+  if (!name) return '—';
+  return String(name).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function updateAxisHud() {
+  const hX = $('#hud-axis-x');
+  const hY = $('#hud-axis-y');
+  const hZ = $('#hud-axis-z');
+  if (hX) hX.textContent = formatDimName(olapState.axes.x || 'X Dimension');
+  if (hY) hY.textContent = formatDimName(olapState.axes.y || 'Y Dimension');
+  if (hZ) hZ.textContent = formatDimName(olapState.axes.z || 'Z Dimension');
+}
+
+function makeTextSprite(message, color, bgColor) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return new THREE.Group();
+
+  // Background pill
+  ctx.fillStyle = bgColor || 'rgba(15, 23, 42, 0.9)';
+  if (ctx.roundRect) {
+    ctx.roundRect(4, 4, 376, 88, 16);
+  } else {
+    ctx.rect(4, 4, 376, 88);
+  }
+  ctx.fill();
+  ctx.strokeStyle = color || '#34d399';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Text
+  ctx.font = 'bold 34px "Outfit", sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(message, 192, 48);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(4.2, 1.05, 1);
+  return sprite;
+}
+
+function initOLAP() {
+  // Operation toggle buttons (Rollup, Drill Down, Slice, Dice, Pivot)
+  $$('#olap-op-buttons .olap-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('#olap-op-buttons .olap-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      olapState.operation = btn.dataset.op;
+
+      // Handle operations
+      if (olapState.operation === 'pivot') {
+        // Pivot: transpose X and Z axes
+        const temp = olapState.axes.x;
+        olapState.axes.x = olapState.axes.z;
+        olapState.axes.z = temp;
+        if ($('#olap-sel-x')) $('#olap-sel-x').value = olapState.axes.x;
+        if ($('#olap-sel-z')) $('#olap-sel-z').value = olapState.axes.z;
+      } else if (olapState.operation === 'rollup') {
+        // Rollup: roll up month to year if available
+        if (olapState.config?.dimensions?.includes('year') && olapState.axes.x === 'month_name') {
+          olapState.axes.x = 'year';
+          if ($('#olap-sel-x')) $('#olap-sel-x').value = 'year';
+        }
+      } else if (olapState.operation === 'drilldown') {
+        // Drilldown: decompose year to month
+        if (olapState.config?.dimensions?.includes('month_name') && olapState.axes.x === 'year') {
+          olapState.axes.x = 'month_name';
+          if ($('#olap-sel-x')) $('#olap-sel-x').value = 'month_name';
+        }
+      }
+
+      olapState.activeSlice = null;
+      updateAxisHud();
+      load3DCube();
+      loadOlapAnalytics();
+    });
+  });
+
+  // Apply button
+  const btnApply = $('#olap-btn-apply');
+  if (btnApply) {
+    btnApply.addEventListener('click', () => {
+      olapState.axes.x = $('#olap-sel-x')?.value || olapState.axes.x;
+      olapState.axes.y = $('#olap-sel-y')?.value || olapState.axes.y;
+      olapState.axes.z = $('#olap-sel-z')?.value || olapState.axes.z;
+      olapState.axes.metric = $('#olap-sel-metric')?.value || olapState.axes.metric;
+      olapState.region = $('#olap-sel-region')?.value || 'All';
+      olapState.category = $('#olap-sel-category')?.value || 'All';
+      olapState.dateFrom = $('#olap-date-from')?.value || '';
+      olapState.dateTo = $('#olap-date-to')?.value || '';
+      olapState.activeSlice = null;
+      updateAxisHud();
+      load3DCube();
+      loadOlapAnalytics();
+    });
+  }
+
+  // Dimension select change listeners for real-time HUD update
+  ['#olap-sel-x', '#olap-sel-y', '#olap-sel-z'].forEach((id, idx) => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener('change', (e) => {
+        const key = ['x', 'y', 'z'][idx];
+        olapState.axes[key] = e.target.value;
+        updateAxisHud();
+      });
+    }
+  });
+
+  // Reset Camera button
+  const btnReset = $('#olap-btn-reset-cam');
+  if (btnReset) {
+    btnReset.addEventListener('click', () => {
+      if (olapCamera && olapControls) {
+        olapCamera.position.set(12, 10, 15);
+        olapControls.target.set(0, 0, 0);
+        olapControls.update();
+        if (olapCubeGroup) olapCubeGroup.rotation.set(0, 0, 0);
+      }
+    });
+  }
+}
+
+function onOlapTabActive() {
+  setTimeout(() => {
+    if (!olapInitialized) {
+      initThreeViewport();
+    } else if (olapRenderer && olapCamera) {
+      handleOlapResize();
+    }
+  }, 50);
+}
+
+function initThreeViewport() {
+  const host = $('#olap-canvas-host');
+  if (!host || typeof THREE === 'undefined') return;
+
+  const width = host.clientWidth || 500;
+  const height = host.clientHeight || 450;
+
+  olapClock = new THREE.Clock();
+  olapScene = new THREE.Scene();
+  olapScene.background = new THREE.Color(0x061e1b);
+
+  olapCamera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
+  olapCamera.position.set(12, 10, 15);
+
+  olapRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  olapRenderer.setSize(width, height);
+  olapRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  host.innerHTML = '';
+  host.appendChild(olapRenderer.domElement);
+
+  if (typeof THREE.OrbitControls !== 'undefined') {
+    olapControls = new THREE.OrbitControls(olapCamera, olapRenderer.domElement);
+    olapControls.enableDamping = true;
+    olapControls.dampingFactor = 0.05;
+    olapControls.target.set(0, 0, 0);
+  }
+
+  // Lighting
+  const ambient = new THREE.AmbientLight(0xffffff, 0.7);
+  olapScene.add(ambient);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+  dirLight.position.set(15, 20, 10);
+  olapScene.add(dirLight);
+
+  // Soft bottom fill light
+  const fillLight = new THREE.DirectionalLight(0x10b981, 0.3);
+  fillLight.position.set(-10, -15, -10);
+  olapScene.add(fillLight);
+
+  // Floor grid
+  const grid = new THREE.GridHelper(18, 18, 0x059669, 0x0f2e28);
+  grid.position.y = -6.5;
+  olapScene.add(grid);
+
+  olapCubeGroup = new THREE.Group();
+  olapScene.add(olapCubeGroup);
+
+  // Raycasting for interactive hover and click
+  olapRaycaster = new THREE.Raycaster();
+  olapPointer = new THREE.Vector2();
+
+  host.addEventListener('pointermove', onOlapPointerMove);
+  host.addEventListener('pointerleave', onOlapPointerLeave);
+  host.addEventListener('pointerdown', () => { olapPointerDown = true; });
+  window.addEventListener('pointerup', () => { olapPointerDown = false; });
+  host.addEventListener('click', onOlapCanvasClick);
+  window.addEventListener('resize', handleOlapResize);
+
+  olapInitialized = true;
+  updateAxisHud();
+  animateOlap();
+
+  if (olapState.cubeData) {
+    renderCubeBlocks(olapState.cubeData);
+  }
+}
+
+function handleOlapResize() {
+  const host = $('#olap-canvas-host');
+  if (!host || !olapCamera || !olapRenderer) return;
+  const w = host.clientWidth;
+  const h = host.clientHeight;
+  if (!w || !h) return;
+  olapCamera.aspect = w / h;
+  olapCamera.updateProjectionMatrix();
+  olapRenderer.setSize(w, h);
+}
+
+function animateOlap() {
+  requestAnimationFrame(animateOlap);
+  const delta = olapClock ? Math.min(olapClock.getDelta(), 0.1) : 0.016;
+  const time = olapClock ? olapClock.getElapsedTime() : Date.now() * 0.001;
+
+  if (olapControls) olapControls.update();
+
+  // Subtle idle drift rotation when user is not dragging
+  if (olapCubeGroup && !olapPointerDown) {
+    olapCubeGroup.rotation.y += 0.0018;
+  }
+
+  // Smooth spring scale animation and breathing pulse
+  if (olapMeshes && olapMeshes.length > 0) {
+    for (let i = 0; i < olapMeshes.length; i++) {
+      const m = olapMeshes[i];
+      if (!m.userData) continue;
+
+      // Staggered wave entrance
+      if (m.userData.elapsed < m.userData.spawnDelay) {
+        m.userData.elapsed += delta;
+      } else {
+        const diff = m.userData.targetScale - m.scale.x;
+        if (Math.abs(diff) > 0.004) {
+          const s = m.scale.x + diff * Math.min(1, delta * 10);
+          m.scale.set(s, s, s);
+        } else if (m.scale.x !== m.userData.targetScale) {
+          m.scale.set(m.userData.targetScale, m.userData.targetScale, m.userData.targetScale);
+        }
+      }
+
+      // Emissive breathing on active non-empty cells
+      if (!m.userData.is_empty && m !== hoveredMesh && m.material && m.material.emissive) {
+        const pulse = Math.sin(time * 2.8 + i * 0.2) * 0.06;
+        m.material.emissiveIntensity = Math.max(0.08, m.userData.baseEmissive + pulse);
+      }
+    }
+  }
+
+  if (olapRenderer && olapScene && olapCamera) {
+    olapRenderer.render(olapScene, olapCamera);
+  }
+}
+
+function onOlapPointerMove(event) {
+  const host = $('#olap-canvas-host');
+  const card = $('#olap-hover-card');
+  if (!host || !olapCamera || !olapRaycaster) return;
+
+  const rect = host.getBoundingClientRect();
+  olapPointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  olapPointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  olapRaycaster.setFromCamera(olapPointer, olapCamera);
+  const intersects = olapRaycaster.intersectObjects(olapMeshes);
+
+  if (intersects.length > 0) {
+    const hit = intersects[0].object;
+    if (hoveredMesh !== hit) {
+      if (hoveredMesh && hoveredMesh.userData.origMaterial) {
+        hoveredMesh.material = hoveredMesh.userData.origMaterial;
+      }
+      hoveredMesh = hit;
+      hoveredMesh.material = hoveredMesh.userData.highlightMaterial;
+    }
+
+    if (card) {
+      card.style.display = 'block';
+      const left = Math.min(event.clientX - rect.left + 15, rect.width - 240);
+      const top = Math.min(event.clientY - rect.top + 15, rect.height - 80);
+      card.style.left = `${Math.max(10, left)}px`;
+      card.style.top = `${Math.max(10, top)}px`;
+      $('#hover-card-amt').textContent = money(hit.userData.revenue);
+      $('#hover-card-dims').textContent = `${formatDimName(olapState.axes.x)}: ${hit.userData.x_label} · ${formatDimName(olapState.axes.y)}: ${hit.userData.y_label} · ${formatDimName(olapState.axes.z)}: ${hit.userData.z_label}`;
+    }
+  } else {
+    onOlapPointerLeave();
+  }
+}
+
+function onOlapPointerLeave() {
+  if (hoveredMesh && hoveredMesh.userData.origMaterial) {
+    hoveredMesh.material = hoveredMesh.userData.origMaterial;
+    hoveredMesh = null;
+  }
+  const card = $('#olap-hover-card');
+  if (card) card.style.display = 'none';
+}
+
+function onOlapCanvasClick() {
+  if (!olapRaycaster || !olapCamera) return;
+  const intersects = olapRaycaster.intersectObjects(olapMeshes);
+  if (intersects.length > 0) {
+    const hit = intersects[0].object;
+    // Toggle slice on clicked dimension value
+    if (olapState.activeSlice === hit.userData.x_label) {
+      olapState.activeSlice = null;
+    } else {
+      olapState.activeSlice = hit.userData.x_label;
+    }
+
+    // Animate slice plane: expand matching blocks and dim others
+    olapMeshes.forEach(m => {
+      const match = !olapState.activeSlice || (m.userData.x_label === olapState.activeSlice);
+      m.userData.targetScale = m.userData.is_empty ? 0.3 : (match ? 1.05 : 0.22);
+      if (m.material) {
+        m.material.opacity = m.userData.is_empty ? 0.12 : (match ? 0.95 : 0.07);
+      }
+    });
+
+    const pill = $('#cube-status-pill');
+    if (pill) {
+      pill.textContent = olapState.activeSlice
+        ? `Slice: ${olapState.axes.x} = ${olapState.activeSlice}`
+        : 'Complete 3D Grid';
+    }
+  }
+}
+
+async function loadCubeConfig() {
+  try {
+    const params = state.datasetId ? { dataset_id: state.datasetId } : {};
+    const [cfg, filters] = await Promise.all([
+      api(`${API}/olap/cube-config${q(params)}`),
+      api(`${API}/olap/filters${q(params)}`)
+    ]);
+
+    olapState.config = cfg;
+    const defaults = cfg.defaults || {};
+    olapState.axes.x = defaults.x || (cfg.dimensions && cfg.dimensions[0]) || 'month_name';
+    olapState.axes.y = defaults.y || (cfg.dimensions && cfg.dimensions[1]) || 'country';
+    olapState.axes.z = defaults.z || (cfg.dimensions && cfg.dimensions[2]) || 'day_of_week';
+    olapState.axes.metric = defaults.metric || (cfg.metrics && cfg.metrics[0]) || 'total_revenue';
+
+    // Populate dimension selects
+    const dims = cfg.dimensions || [];
+    ['#olap-sel-x', '#olap-sel-y', '#olap-sel-z'].forEach((selId, idx) => {
+      const el = $(selId);
+      if (!el) return;
+      el.innerHTML = dims.map(d => `<option value="${esc(d)}">${esc(formatDimName(d))}</option>`).join('');
+      el.value = [olapState.axes.x, olapState.axes.y, olapState.axes.z][idx];
+    });
+
+    // Populate metrics
+    const selM = $('#olap-sel-metric');
+    if (selM) {
+      selM.innerHTML = (cfg.metrics || ['total_revenue']).map(m => `<option value="${esc(m)}">${esc(formatDimName(m))}</option>`).join('');
+      selM.value = olapState.axes.metric;
+    }
+
+    // Populate region & category filter selects
+    const selR = $('#olap-sel-region');
+    if (selR) {
+      selR.innerHTML = '<option value="All">All Regions</option>' +
+        (filters.regions || []).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+    }
+    const selC = $('#olap-sel-category');
+    if (selC) {
+      selC.innerHTML = '<option value="All">All Categories</option>' +
+        (filters.categories || []).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    }
+
+    if (filters.date_from) $('#olap-date-from').value = filters.date_from;
+    if (filters.date_to) $('#olap-date-to').value = filters.date_to;
+
+    const banner = $('#olap-banner-status');
+    if (banner) banner.textContent = `${dims.length} dimensions available · Ready`;
+
+    updateAxisHud();
+  } catch (err) {
+    console.warn('Could not load cube config:', err);
+  }
+}
+
+async function load3DCube() {
+  try {
+    const params = {
+      x_dim: olapState.axes.x,
+      y_dim: olapState.axes.y,
+      z_dim: olapState.axes.z,
+      metric: olapState.axes.metric,
+      operation: olapState.operation,
+      region: olapState.region,
+      category: olapState.category,
+      date_from: olapState.dateFrom || '',
+      date_to: olapState.dateTo || '',
+      block_limit: 4000
+    };
+    if (state.datasetId) params.dataset_id = state.datasetId;
+
+    const cube = await api(`${API}/olap/3d-cube${q(params)}`);
+    olapState.cubeData = cube;
+
+    $('#olap-kpi-cells').textContent = num(cube.total_blocks);
+    $('#olap-kpi-active').textContent = num(cube.active_blocks);
+
+    const totalRev = (cube.blocks || []).reduce((acc, b) => acc + (b.revenue || 0), 0);
+    $('#olap-kpi-revenue').textContent = money(totalRev);
+    $('#olap-kpi-metric-sub').textContent = `Metric: ${formatDimName(olapState.axes.metric)}`;
+
+    const pill = $('#cube-status-pill');
+    if (pill) {
+      pill.textContent = cube.truncated
+        ? `Rendered ${cube.blocks.length.toLocaleString()} top cells`
+        : `Complete grid: ${cube.blocks.length.toLocaleString()} cells (${olapState.operation.toUpperCase()})`;
+    }
+
+    updateAxisHud();
+
+    if (olapInitialized) {
+      renderCubeBlocks(cube);
+    }
+  } catch (err) {
+    console.error('3D cube error:', err);
+  }
+}
+
+function renderCubeBlocks(cube) {
+  if (!olapCubeGroup) return;
+
+  // Clear existing group
+  while (olapCubeGroup.children.length > 0) {
+    const obj = olapCubeGroup.children[0];
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+      else obj.material.dispose();
+    }
+    olapCubeGroup.remove(obj);
+  }
+  olapMeshes = [];
+  hoveredMesh = null;
+
+  const blocks = cube.blocks || [];
+  const axes = cube.axes || {};
+  const xSize = axes.x_labels ? axes.x_labels.length : 1;
+  const ySize = axes.y_labels ? axes.y_labels.length : 1;
+  const zSize = axes.z_labels ? axes.z_labels.length : 1;
+  const largestAxis = Math.max(xSize, ySize, zSize, 1);
+  const cellSpacing = 12 / largestAxis;
+  const cellSize = cellSpacing * 0.72;
+
+  const halfX = (xSize * cellSpacing) / 2;
+  const halfY = (ySize * cellSpacing) / 2;
+  const halfZ = (zSize * cellSpacing) / 2;
+  const origin = new THREE.Vector3(-halfX - 1.2, -halfY - 1.2, -halfZ - 1.2);
+
+  // ── 3D Color-Coded Axis Arrows & Floating Billboards ────────────────
+  // X Axis (Red #ef4444)
+  const dirX = new THREE.Vector3(1, 0, 0);
+  const lenX = Math.max(6, halfX * 2 + 2.5);
+  const arrowX = new THREE.ArrowHelper(dirX, origin, lenX, 0xef4444, 0.9, 0.45);
+  olapCubeGroup.add(arrowX);
+  const labelX = makeTextSprite(`X: ${formatDimName(olapState.axes.x)}`, '#fca5a5', 'rgba(239, 68, 68, 0.35)');
+  labelX.position.set(origin.x + lenX + 2.4, origin.y, origin.z);
+  olapCubeGroup.add(labelX);
+
+  // Y Axis (Green #10b981)
+  const dirY = new THREE.Vector3(0, 1, 0);
+  const lenY = Math.max(6, halfY * 2 + 2.5);
+  const arrowY = new THREE.ArrowHelper(dirY, origin, lenY, 0x10b981, 0.9, 0.45);
+  olapCubeGroup.add(arrowY);
+  const labelY = makeTextSprite(`Y: ${formatDimName(olapState.axes.y)}`, '#6ee7b7', 'rgba(16, 185, 129, 0.35)');
+  labelY.position.set(origin.x, origin.y + lenY + 2.2, origin.z);
+  olapCubeGroup.add(labelY);
+
+  // Z Axis (Cyan #06b6d4)
+  const dirZ = new THREE.Vector3(0, 0, 1);
+  const lenZ = Math.max(6, halfZ * 2 + 2.5);
+  const arrowZ = new THREE.ArrowHelper(dirZ, origin, lenZ, 0x06b6d4, 0.9, 0.45);
+  olapCubeGroup.add(arrowZ);
+  const labelZ = makeTextSprite(`Z: ${formatDimName(olapState.axes.z)}`, '#7dd3fc', 'rgba(6, 182, 212, 0.35)');
+  labelZ.position.set(origin.x, origin.y, origin.z + lenZ + 2.4);
+  olapCubeGroup.add(labelZ);
+
+  // ── Block Meshes with Wave Spawn Animation ──────────────────────────
+  const baseGeo = new THREE.BoxGeometry(cellSize, cellSize, cellSize);
+
+  blocks.forEach((block, idx) => {
+    const xPos = (Number(block.x_coord || 0) - (xSize - 1) / 2) * cellSpacing;
+    const yPos = (Number(block.y_coord || 0) - (ySize - 1) / 2) * cellSpacing;
+    const zPos = (Number(block.z_coord || 0) - (zSize - 1) / 2) * cellSpacing;
+
+    const intensity = Math.max(0, Math.min(1, Number(block.intensity) || 0));
+    const isEmpty = Boolean(block.is_empty);
+
+    const isSliceMatch = !olapState.activeSlice || (block.x_label === olapState.activeSlice);
+    const targetScale = isEmpty ? 0.32 : (isSliceMatch ? 1.0 : 0.22);
+    const targetOpacity = isEmpty ? 0.12 : (isSliceMatch ? 0.95 : 0.08);
+
+    const hue = isSliceMatch ? 158 : 200;
+    const sat = isEmpty ? 15 : 80;
+    const light = isEmpty ? 14 : Math.round(34 + intensity * 36);
+    const colorStr = `hsl(${hue}, ${sat}%, ${light}%)`;
+
+    const baseEmissive = isEmpty ? 0.04 : (0.15 + intensity * 0.45);
+    const origMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(colorStr),
+      transparent: true,
+      opacity: targetOpacity,
+      emissive: new THREE.Color(isEmpty ? 0x021a14 : (isSliceMatch ? 0x059669 : 0x022c22)),
+      emissiveIntensity: baseEmissive
+    });
+
+    const highlightMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0xf59e0b),
+      emissive: new THREE.Color(0xd97706),
+      emissiveIntensity: 0.7,
+      transparent: false,
+      opacity: 1
+    });
+
+    const mesh = new THREE.Mesh(baseGeo, origMat);
+    mesh.position.set(xPos, yPos, zPos);
+    // Start collapsed for wave entrance animation
+    mesh.scale.set(0.001, 0.001, 0.001);
+
+    mesh.userData = {
+      ...block,
+      origMaterial: origMat,
+      highlightMaterial: highlightMat,
+      targetScale: targetScale,
+      baseEmissive: baseEmissive,
+      spawnDelay: (Number(block.x_coord || 0) + Number(block.y_coord || 0) + Number(block.z_coord || 0)) * 0.02,
+      elapsed: 0
+    };
+
+    olapCubeGroup.add(mesh);
+    if (!isEmpty) {
+      olapMeshes.push(mesh);
+    }
+  });
+
+  // Bounding wireframe
+  const boundGeo = new THREE.BoxGeometry(xSize * cellSpacing, ySize * cellSpacing, zSize * cellSpacing);
+  const edgesGeo = new THREE.EdgesGeometry(boundGeo);
+  const edgeLine = new THREE.LineSegments(edgesGeo, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 }));
+  olapCubeGroup.add(edgeLine);
+}
+
+async function loadOlapAnalytics() {
+  const tbody = $('#tbody-olap-records');
+  if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="center placeholder">Computing aggregations…</td></tr>';
+
+  try {
+    const params = {
+      operation: olapState.operation,
+      region: olapState.region,
+      category: olapState.category
+    };
+    if (olapState.dateFrom) params.date_from = olapState.dateFrom;
+    if (olapState.dateTo) params.date_to = olapState.dateTo;
+    if (state.datasetId) params.dataset_id = state.datasetId;
+
+    const res = await api(`${API}/olap/analytics${q(params)}`);
+    const records = res.data || [];
+
+    $('#olap-kpi-op').textContent = olapState.operation.toUpperCase();
+    $('#olap-kpi-records-sub').textContent = `${records.length} records summarized`;
+    $('#olap-records-badge').textContent = `${records.length} rows`;
+    $('#olap-table-title').textContent = `${olapState.operation.toUpperCase()} Aggregation`;
+
+    if (!records.length) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="center placeholder">${esc(res.message || 'No records found matching filters.')}</td></tr>`;
+      return;
+    }
+
+    const totalRev = records.reduce((acc, r) => acc + (r.revenue || 0), 0);
+    if (tbody) {
+      tbody.innerHTML = records.map(r => {
+        const share = totalRev > 0 ? ((r.revenue / totalRev) * 100).toFixed(1) : '0.0';
+        return `
+          <tr>
+            <td style="font-weight:600">${esc(r.label || r.region || '—')}</td>
+            <td>${money(r.revenue)}</td>
+            <td>${num(r.orders)}</td>
+            <td><span class="badge badge-green">${share}%</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="center placeholder" style="color:var(--rose-600)">Aggregation error: ${esc(err.message)}</td></tr>`;
+  }
+}
+
+
+// ══════════════════════════════════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════════════════════════════════
 
@@ -661,14 +1381,20 @@ async function refreshAll() {
     loadEDA(),
     loadRFM(),
     loadML(),
-    loadBasket()
+    loadBasket(),
+    loadCubeConfig(),
+    load3DCube(),
+    loadOlapAnalytics()
   ]);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
   initTabs();
   initUpload();
+  initDatasetControls();
   initBasket();
+  initOLAP();
   await loadDatasets();
   await refreshAll();
 });
+

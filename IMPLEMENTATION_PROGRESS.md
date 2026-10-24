@@ -18,11 +18,11 @@
 | **Phase 4** | **Customer Segmentation & Repeat Purchase ML** | 🟢 **COMPLETED** | POS suitability guardrails, RFM log-transformed StandardScaler K-Means ($k=4$), cluster profiling (Champions, Loyal, At Risk, Hibernating), 30-day temporal split without lookahead leakage, Baseline vs. Logistic Regression vs. Random Forest benchmarks, feature importances | 9/9 tests passing (100%) |
 | **Phase 5** | **Market Basket Analysis Using Apriori** | 🟢 **COMPLETED** | MLxtend Apriori pipeline, support/confidence/lift association rule mining, service code filtering, multi-item bundle detection, companion product search, 3 REST endpoints | 4/4 tests passing (100%) |
 | **UI Feature** | **Clean Light Green Analytics Dashboard** | 🟢 **COMPLETED** | HTML5, Vanilla CSS, JS with Plus Jakarta Sans typography, light green theme (`#059669`, `#10b981`, `#ecfdf5`), 4 interactive tabs, live dataset switcher & upload modal | Verified in browser & API |
-| **Phase 6** | Supabase PostgreSQL Star Schema & ETL | ⚪ Pending | `fact_sales` + 4 dimensions, migrations, idempotent bulk ETL loader | Dependent on Phase 2 |
-| **Phase 7** | FastAPI Backend Integration | ⚪ Pending | Integrated modular API, routers, CORS, Pydantic schemas, health checks | Dependent on Phase 3-6 |
-| **Phase 8** | Automated Testing, Validation & Performance | ⚪ Pending | Comprehensive unit and integration test suite, synthetic & real data validation | Dependent on Phase 7 |
-| **Phase 9** | SQL OLAP Engine | ⚪ Pending | Rollup, Cube, Slice, Dice, Pivot SQL services | Dependent on Phase 6 |
-| **Phase 10** | Interactive 3D OLAP Visualizer | ⚪ Pending | Next.js + Three.js / React Three Fiber 3D Cube connected to FastAPI OLAP | Deferred to final phase |
+| **Phase 6** | **Supabase PostgreSQL Star Schema & ETL** | 🟢 **COMPLETED** | `dim_date`, `dim_customer`, `dim_product`, `dim_geography`, `fact_sales`, DDL migration `001_star_schema.sql`, idempotent bulk ETL loader, surrogate key resolution, dry-run preview | 14/14 tests passing (100%) |
+| **Phase 7** | **FastAPI Backend Integration** | 🟢 **COMPLETED** | Integrated modular API, warehouse router, CORS, Pydantic schemas, version 2.0.0, live Supabase & warehouse `/health` check | Verified in API & test suite |
+| **Phase 8** | **Automated Testing, Validation & Performance** | ⚪ Deferred for later | Comprehensive synthetic & benchmark stress testing, kept for later per request | Deferred |
+| **Phase 9** | **SQL & In-Memory OLAP Engine** | 🟢 **COMPLETED** | `OLAPEngine`, multi-dimensional aggregations (Rollup, Drill-down, Slice, Dice, Pivot), coordinate & intensity generators, session preprocessor, REST endpoints | 13/13 tests passing (100%) |
+| **Phase 10** | **Interactive 3D OLAP Cube Visualizer** | 🟢 **COMPLETED** | Tab 5 embedded inside existing clean light green UI, Three.js + OrbitControls, voxel blocks, emissive intensity, raycasting hover tooltip, dimension & metric controls | Verified in browser & API |
 
 ---
 
@@ -189,6 +189,12 @@ All 6 required acceptance test cases implemented and verified in `tests/test_uni
 | `/api/analytics/basket/mine` | `POST` | Phase 5 | Mine Apriori rules with custom support & confidence | Yes |
 | `/api/analytics/basket/rules` | `GET` | Phase 5 | Quick fetch of association rules & bundles | Yes |
 | `/api/analytics/basket/recommend` | `GET` | Phase 5 | Search cross-sell companion items for a product | Yes |
+| `/api/warehouse/status` | `GET` | Phase 7 | Check Supabase star-schema table existence & row counts | Yes |
+| `/api/warehouse/migrate` | `POST` | Phase 7 | Run star-schema DDL migration against Supabase PostgreSQL | Yes (`confirm=true`) |
+| `/api/warehouse/etl/run` | `POST` | Phase 7 | Trigger idempotent bulk ETL into star schema | Yes |
+| `/api/warehouse/etl/preview` | `GET` / `POST` | Phase 7 | Dry-run preview of dimension cardinalities without DB writes | Yes |
+| `/api/warehouse/summary` | `GET` | Phase 7 | Live retail warehouse KPIs queried from `fact_sales` | Yes |
+| `/api/health` | `GET` | Core | Health check reporting Supabase connection & warehouse status | N/A |
 | `/dashboard` | `GET` | UI | Serve interactive single-page dashboard | Yes |
 
 ---
@@ -199,6 +205,7 @@ All 6 required acceptance test cases implemented and verified in `tests/test_uni
 - **Transaction Encoding**: Uses `mlxtend.preprocessing.TransactionEncoder` to generate a one-hot transaction-product binary matrix.
 - **Apriori Itemset Mining**: Discovers frequent itemsets with adaptive thresholding ($k \in [1, 3]$) and extracts association rules sorted by Lift descending.
 - **Interactive Companion Recommender**: Queries antecedent/consequent pairings to suggest high-affinity add-on products for any search term.
+- **Verified Output**: 33 association rules discovered with max lift up to 18.46 on real retail data (e.g., matching retro alarm clock varieties), 20 top bundles, and instant recommendation search.
 
 ---
 
@@ -218,4 +225,82 @@ All 6 required acceptance test cases implemented and verified in `tests/test_uni
   - Live dataset switcher in header to seamlessly change the dashboard between datasets.
   - Drag-and-drop file upload modal with instant tailored cleaning and activation.
 
-**Full Test Suite Status:** **49 / 49 tests passing (100%)** across all phases.
+---
+
+## 9. Phase 6 & 7: Supabase PostgreSQL Star Schema & ETL Engine Architecture
+
+### Star Schema Design (`migrations/001_star_schema.sql`)
+- **4 Dimension Tables**:
+  1. `dim_date`: Calendar dimension with `date_key`, `full_date` (UNIQUE), `day_of_week`, `day_name`, `day_of_month`, `week_of_year`, `month_number`, `month_name`, `quarter`, `year`, `is_weekend`.
+  2. `dim_customer`: Customer dimension with `customer_key`, `customer_id` (UNIQUE), `is_guest`, `first_purchase_date`, `last_purchase_date`, `total_orders`.
+  3. `dim_product`: Product dimension with `product_key`, `stock_code` (UNIQUE), `description`, `unit_price`.
+  4. `dim_geography`: Country dimension with `geography_key`, `country` (UNIQUE), `region`.
+- **1 Fact Table**:
+  - `fact_sales`: Granular transaction fact with `sales_key`, `invoice_no`, `date_key` (FK), `customer_key` (FK), `product_key` (FK), `geography_key` (FK), `quantity`, `unit_price`, `total_revenue`, `dataset_id`.
+  - **Idempotency Guarantee**: UNIQUE constraint on `(invoice_no, product_key, date_key)` for safe, repeatable bulk upserts.
+  - **Performance Optimization**: B-Tree indexes on all 4 foreign keys and `dataset_id`.
+
+### ETL Engine (`src/warehouse/etl_engine.py`)
+- **Automated Column Aliasing & Fallbacks**: Resolves disparate naming conventions (`invoiceno` $\rightarrow$ `invoice_no`, `stockcode` $\rightarrow$ `stock_code`, etc.) and seamlessly handles guest customers (`GUEST` fallback for anonymous POS transactions).
+- **Two-Pass Dimension Upsert & Surrogate Key Resolution**:
+  - Upserts dimensions via `ON CONFLICT DO NOTHING`.
+  - Queries back surrogate primary keys (`date_key`, `customer_key`, `product_key`, `geography_key`).
+- **Batched Fact Sales Loading**: Batches fact rows according to `ETL_BATCH_SIZE` (default: 500) to respect Supabase REST payload limits.
+- **Dry-Run ETL Preview**: Fast, memory-efficient cardinality inspection calculating unique counts for all dimensions without writing to database.
+- **Dual Migration Execution**: Supports both direct PostgreSQL execution via `psycopg2` when `DATABASE_URL` is set, and Supabase RPC / manual SQL Editor execution.
+
+---
+
+## 10. Phase 9: SQL & In-Memory OLAP Engine Architecture (`src/warehouse/olap_engine.py`)
+
+- **Multidimensional Analysis Capabilities**:
+  - **Dynamic Dimension & Measure Discovery (`get_cube_config`)**:
+    Scans the resolved dataset for numeric metrics (`total_revenue`, `quantity`, `unit_price`, `record_count`) and up to 12 categorical/temporal dimensions (`month_name`, `country`, `day_of_week`, `category`, `year_month`, etc.), establishing canonical retail defaults: $X = \text{month\_name}, Y = \text{country}, Z = \text{day\_of\_week}, \text{Metric} = \text{total\_revenue}$.
+  - **3D Spatial Voxel Cube Generation (`get_3d_olap_data`)**:
+    Computes 3D integer coordinates $(x, y, z)$, discrete axis labels, absolute values, and log-scaled intensity weights $\in [0, 1]$:
+    $$\text{intensity} = \frac{\ln(1 + |\text{value}|)}{\ln(1 + \text{max\_value})}$$
+    Guarantees cardinality protection via `block_limit` truncation and returns complete grid spatial cells with empty-cell flags.
+  - **Analytical OLAP Operations (`get_olap_data`)**:
+    - **Rollup**: Summarizes revenue and order counts along category/hierarchical dimensions.
+    - **Drill-down**: Decomposes aggregate numbers into finer daily temporal grains (up to 30 days).
+    - **Slice**: Isolates a single 2D plane fixing a chosen dimension (`category`, `region`, or `month`).
+    - **Dice**: Restricts the hypercube along multidimensional bounding conditions across regions and categories.
+    - **Pivot**: Reorients dimensional perspectives for cross-tabular inspection.
+  - **Input Validation**: Strict 422 HTTP validation on inverted dates (`date_from > date_to`) and non-unique axis specifications.
+  - **Session Preprocessor (`src/warehouse/session_preprocessor.py`)**: Validates session identifiers and timestamps, imputes non-negative metrics, applies 1.5-IQR outlier clipping, and stores deterministic integer mappings.
+
+---
+
+## 11. Phase 10: Interactive 3D OLAP Cube Visualizer & UI Integration
+
+- **Strict UI Preservation**:
+  - The clean, light green design system (`#059669`, `#10b981`, `#ecfdf5`, `#061e1b`) was preserved without overwriting existing dashboards.
+  - Added **Tab 5 ("3D OLAP Cube")** into `src/app/static/index.html` with SVG cube icon and responsive layout.
+- **Three.js & OrbitControls 3D Viewport**:
+  - Embedded inside `#olap-viewport-container` with dark emerald background (`#061e1b`).
+  - Renders 3D voxel box geometries with emerald light green gradient materials and dynamic emissive glows.
+  - Includes wireframe bounding box, emerald floor grid helper, and orbit controls (left-click rotate, right-click pan, scroll zoom).
+  - Raycaster pointer interaction: hovering over any block highlights it in radiant amber (`#f59e0b`) and floats a glassmorphic tooltip card showing formatted currency and dimension labels.
+- **Interactive OLAP Controls**:
+  - Operational mode buttons: *Rollup, Drill Down, Slice, Dice, Pivot*.
+  - Axis selectors for X, Y, Z dimensions and target measures.
+  - Filter selectors for Region/Country, Category, Date range, and Reset View camera controls.
+  - Live OLAP summary table displaying revenue, order volume, and percentage share.
+
+---
+
+## 12. Verification and Code-Level Defect Resolution
+
+All 5 confirmed code-level review findings from the 55-page report audit were systematically resolved and verified in `tests/test_phase9_10_olap.py`:
+
+| Defect # | Issue Description | Root Cause | Resolution & Verification |
+| :--- | :--- | :--- | :--- |
+| **Defect 1** | **Product Catalog Count:** 5,241 descriptions vs 4,631 SKUs | `DatasetResolver.discover_column_roles` prioritized `description` before `stock_code`. | Prioritized `stock_code`/`sku` for `product_col` and added `description_col`. `EDAEngine` now reports exact SKU count (4,631) and description count (5,241). |
+| **Defect 2** | **Customer 12346 Assigned to Champions:** (Recency 326 days) | Rank-based composite score allowed monetary spend to dominate over recency. | Added semantic recency guardrail: lapsed customers ($R > 180$ days) cannot be "Champions" and are accurately labeled "At Risk". |
+| **Defect 3** | **Repeat Purchase ML Baseline & Importances:** Hardcoded 0.5 ROC-AUC | Baseline metric was hardcoded rather than computed; feature importances did not sum to 100%. | Computed baseline using empirical `DummyClassifier(strategy="prior")`; normalized Random Forest feature importances to sum strictly to 100.0%. |
+| **Defect 4** | **Market Basket Threshold Integrity:** Silent lowering of thresholds | Apriori lowered support/confidence behind the scenes when rules were sparse. | Enforced strict threshold adherence (`allow_adaptive_fallback=False` default) and transparently reported requested vs. effective thresholds in metadata. |
+| **Defect 5** | **AOV Definition & Dynamic Badge:** Static "Verified" badge | Badge was hardcoded static HTML; AOV definition needed clear documentation. | Added `#data-badge` updated dynamically on dataset activation ("Cleaned & Validated"); documented AOV as cleaned revenue / distinct orders (£469.98). |
+
+---
+
+**Full Test Suite Status:** **66 / 66 tests passing (100%)** across all phases (Phase 1: 17, Phase 2: 9, Universal Pipeline: 10, Phase 3: 4, Phase 4: 5, Phase 5: 4, Phase 6 & 7: 14, Phase 9 & 10: 13).

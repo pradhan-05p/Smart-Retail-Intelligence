@@ -1,616 +1,515 @@
 # Smart Retail Intelligence Engine - Codebase Guide
 
-This document explains what the repository does, how its parts fit together, how data moves through the system, and how to run and extend it.
+This document provides a comprehensive guide to the **Smart Retail Intelligence Engine** codebase: what the application does, how its architectural layers fit together, how data flows through the system, its HTTP API surface, warehouse schemas, OLAP engine, browser dashboard, and testing methodology.
 
-It describes the code that is currently present in this repository. The application is a single Python/FastAPI service that serves the browser dashboard itself. There is no separate Next.js frontend project in the current working tree.
+The application is a Python 3.10+ / FastAPI service that serves both the analytics REST API and the interactive dashboard. All features—from dataset profiling to 3D multidimensional OLAP cubes—are served self-contained without requiring an external Node.js build process.
 
-## 1. What the application is
+---
 
-Smart Retail Intelligence is a dataset-driven retail analytics application. It accepts CSV and Excel files, detects their structure, profiles data quality, cleans supported retail transaction data, registers datasets, and exposes analytics through HTTP APIs.
+## 1. Executive Summary & Capabilities
 
-The dashboard provides:
+Smart Retail Intelligence is an enterprise-grade retail analytics and data warehousing platform. It accepts CSV and Excel transaction logs, validates data quality, executes reproducible 11-step cleaning pipelines, manages dataset catalogs, loads dimensional star schemas into cloud/relational warehouses (Supabase/PostgreSQL), executes multidimensional OLAP operations (roll-up, drill-down, slice, dice), and renders an interactive 3D OLAP Cube visualizer alongside advanced retail data mining dashboards.
 
-- Dataset discovery, upload, switching, and activation.
-- Dataset profiling and schema/role detection.
-- Retail preprocessing and feature engineering.
-- Exploratory data analysis (EDA).
-- Customer RFM segmentation using K-Means.
-- Repeat-purchase prediction using a 30-day temporal window.
-- Market basket analysis using Apriori association rules.
+### Core Capabilities
 
-The code is designed to support both:
+- **Multi-Dataset Management & Ingestion:**
+  - Automatic schema discovery and canonical column role inference.
+  - Non-destructive dataset profiling and capability suitability assessments.
+  - Dynamic upload and registration of arbitrary retail transaction logs.
+  - Dataset switching, activation, and one-click removal with automatic fallback.
+- **Reproducible Retail Preprocessing:**
+  - 11-step cleaning pipeline (cancellation removal, numeric normalization, exact deduplication, temporal engineering, non-destructive IQR outlier profiling).
+  - Cleaned transaction and market-basket pair export.
+- **Exploratory Data Analysis (EDA):**
+  - Core retail KPIs: Revenue, Units, Orders, SKUs, and verified Average Order Value (AOV = Revenue / Orders).
+  - Monthly/quarterly growth trends, Pareto customer concentration, geographical breakdown, and temporal seasonality.
+- **Customer Segmentation (RFM + K-Means):**
+  - Recency, Frequency, Monetary log-transformed and standardized clustering.
+  - Semantic guardrails ensuring lapsed customers (e.g., Recency > 300 days) are never misclassified as "Champions".
+- **Predictive Machine Learning:**
+  - Repeat-purchase classification over a 30-day temporal observation window.
+  - Empirical baseline evaluation (`DummyClassifier`) bench-marking Logistic Regression and Random Forest models with normalized feature importances.
+- **Market Basket Analysis (Apriori):**
+  - Association rule mining with strict user threshold adherence (`allow_adaptive_fallback=False` by default).
+  - Support, Confidence, Lift calculations, and cross-sell product bundle recommendations.
+- **Cloud Data Warehousing & ETL (Phases 6 & 7):**
+  - Idempotent ETL pipeline loading normalized star schemas into Supabase / PostgreSQL.
+  - Star schema dimensions (`dim_date`, `dim_customer`, `dim_product`, `dim_geography`) and partitioned fact table (`fact_sales`).
+- **Multidimensional OLAP & 3D Cube Visualizer (Phases 9 & 10):**
+  - Hybrid SQL + In-Memory OLAP Engine supporting roll-up, drill-down, slice, and dice across 5 analytical hierarchies.
+  - WebGL Three.js 3D OLAP Cube Visualizer with interactive cell selection, camera orbit controls, and live slice aggregation.
 
-1. Retail transaction data with invoices, products, quantities, prices, dates, customers, and countries.
-2. More generic tabular data, where only the capabilities supported by the available columns are enabled.
+---
 
-## 2. High-level architecture
+## 2. High-Level Architecture
 
 ```text
-CSV / Excel file
-       |
-       v
-DatasetLoader
-       |
-       v
-SchemaDetector + ColumnRoleDetector
-       |
-       +--> DatasetProfiler / SuitabilityEvaluator
-       |
-       +--> UniversalCleaner (generic upload preview path)
-       |
-       +--> PreprocessingPipeline (retail cleaning and feature engineering)
-                         |
-                         v
-              cleaned CSV + basket CSV
-                         |
-                         v
-                 DatasetRegistry
-                         |
-                         v
-                 DatasetResolver
-                         |
-       +-----------------+------------------+
-       |                 |                  |
-       v                 v                  v
-    EDAEngine        RFMEngine       RepeatPurchaseML
-       |
-       +------------------------------------+
-                         |
-                         v
-                 MarketBasketEngine
-                         |
-                         v
-                    FastAPI routers
-                         |
-                         v
-              static browser dashboard
+       CSV / Excel Retail Uploads or Benchmark Data
+                            |
+                            v
+                      DatasetLoader
+                            |
+                            v
+            SchemaDetector + ColumnRoleDetector
+                            |
+             +--------------+--------------+
+             |                             |
+             v                             v
+     DatasetProfiler              PreprocessingPipeline
+             |                             |
+             v                             v
+   SuitabilityEvaluator           Cleaned + Basket CSV
+                                           |
+                                           v
+                                    DatasetRegistry
+                           (outputs/dataset_registry.json)
+                                           |
+                      +--------------------+--------------------+
+                      |                                         |
+                      v                                         v
+               DatasetResolver                         StarSchemaETLLoader
+                      |                                (Supabase PostgreSQL)
+     +----------------+----------------+                        |
+     |                |                |                        v
+     v                v                v               dim_* + fact_sales
+  EDAEngine       RFMEngine     RepeatPurchaseML                |
+     |                |                |                        |
+     +----------------+----------------+                        |
+                      |                                         |
+                      v                                         v
+              MarketBasketEngine                           OLAPEngine
+                      |                              (In-Memory + Star SQL)
+                      +--------------------+--------------------+
+                                           |
+                                           v
+                                   FastAPI Routers
+                      (/api/datasets, /api/preprocessing,
+                       /api/analytics, /api/warehouse, /api/olap)
+                                           |
+                                           v
+                              Interactive HTML5/CSS3/JS
+                            Browser Dashboard + 3D WebGL
 ```
 
-The main application object is defined in [`src/app/main.py`](src/app/main.py). It:
+The application entry point is [`src/app/main.py`](src/app/main.py). It:
+1. Loads settings from `.env` via [`src/config.py`](src/config.py).
+2. Configures CORS middleware for seamless local and remote access.
+3. Mounts static assets (`/static`) serving [`index.html`](src/app/static/index.html), [`styles.css`](src/app/static/styles.css), and [`app.js`](src/app/static/app.js).
+4. Registers routers under `/api`:
+   - `datasets_router`: Dataset discovery and profiling.
+   - `preprocessing_router`: Cleaning pipeline, dataset registration, activation, and deletion.
+   - `analytics_router`: EDA, RFM clustering, predictive ML, and market basket analysis.
+   - `warehouse_router`: Supabase star schema ETL, warehouse health, and dimensional queries.
+   - `olap_router`: Multidimensional queries, rollup, drilldown, slice, dice, and 3D cube coordinates.
+5. Serves health checks at `/api/health` and the UI at `/` and `/dashboard`.
 
-1. Loads configuration.
-2. Enables CORS.
-3. Mounts the static UI at `/static`.
-4. Registers the dataset, preprocessing, and analytics routers.
-5. Serves the dashboard at `/` and `/dashboard`.
-6. Exposes `/api/health`.
+---
 
-## 3. Repository structure
+## 3. Directory Layout
 
 ```text
 .
 ├── data/
-│   ├── raw/                  Original CSV/Excel inputs
-│   └── processed/            Cleaned and basket-ready CSV outputs
+│   ├── raw/                           Original CSV/Excel uploads & benchmark data
+│   └── processed/                     Cleaned transaction & basket CSV files
+├── migrations/
+│   └── 001_star_schema.sql            PostgreSQL / Supabase star schema DDL
 ├── outputs/
-│   ├── dataset_registry.json Persistent dataset catalog
-│   ├── preprocessing/       Cleaning and validation reports
-│   └── profiling/           JSON and Markdown profile reports
+│   ├── dataset_registry.json          Catalog of registered datasets and active flag
+│   ├── preprocessing/                 Cleaning audit summary & data quality CSVs
+│   └── profiling/                     Profiling JSON and Markdown reports
 ├── src/
-│   ├── config.py             Environment-backed application settings
-│   ├── app/
-│   │   ├── main.py           FastAPI application entry point
-│   │   ├── routers/          HTTP API endpoints
-│   │   ├── schemas/          Pydantic request/response models
-│   │   └── static/           Browser dashboard HTML/CSS/JavaScript
-│   ├── profiling/            Loading, schema detection, roles, quality checks
-│   ├── preprocessing/        Cleaning, feature engineering, dataset registry
-│   └── analytics/            EDA, RFM, ML, and basket mining
-├── tests/                    Pytest tests for profiling through analytics
-├── requirements.txt          Python dependencies
-└── readme.md                 Project overview and original setup notes
+│   ├── config.py                      Pydantic settings and environment variables
+│   ├── analytics/                     Analytical and machine learning engines
+│   │   ├── dataset_resolver.py        Dynamic input adapter & column role resolver
+│   │   ├── eda_engine.py              Exploratory Data Analysis & retail KPI engine
+│   │   ├── market_basket.py           Apriori association rules & recommendation engine
+│   │   ├── repeat_purchase_ml.py      30-day repeat purchase ML (LR, RF, Baseline)
+│   │   └── rfm_engine.py              K-Means RFM segmentation with semantic guards
+│   ├── app/                           FastAPI Web Application
+│   │   ├── main.py                    App initialization, middleware, router mounts
+│   │   ├── routers/                   API endpoint implementations
+│   │   │   ├── analytics.py           EDA, RFM, ML, and basket mining endpoints
+│   │   │   ├── datasets.py            File inspection, profiling, universal upload
+│   │   │   ├── olap.py                Multidimensional OLAP & 3D cube endpoints
+│   │   │   ├── preprocessing.py       Pipeline execution, registry management, deletion
+│   │   │   └── warehouse.py           Supabase ETL triggers, KPI rollups, table counts
+│   │   ├── schemas/                   Pydantic request & response schemas
+│   │   │   ├── analytics_schemas.py   Analytical request/response models
+│   │   │   ├── dataset_schemas.py     Profiling & dataset models
+│   │   │   ├── preprocessing_schemas.py Preprocessing run & registry models
+│   │   │   └── warehouse_schemas.py   ETL, dimension, and OLAP query schemas
+│   │   └── static/                    Dashboard frontend
+│   │       ├── app.js                 Client application logic, Chart.js & Three.js
+│   │       ├── index.html             Tabbed single-page dashboard with 3D canvas
+│   │       └── styles.css             Curated emerald-green design system & responsive UI
+│   ├── preprocessing/                 Data cleaning & catalog management
+│   │   ├── dataset_registry.py        Persistent JSON dataset registry & lifecycle
+│   │   ├── pipeline.py                Reproducible 11-step retail pipeline
+│   │   └── universal_cleaner.py       Adaptive tabular cleaning for arbitrary schemas
+│   ├── profiling/                     Automated data quality & schema profiling
+│   │   ├── column_role_detector.py    Semantic role detector
+│   │   ├── data_loader.py             Multi-encoding file loader & sheet stacker
+│   │   ├── profiler.py                Automated data quality profiler
+│   │   ├── schema_detector.py         Canonical retail column matching
+│   │   └── suitability_evaluator.py   8-point DMDW task feasibility evaluator
+│   └── warehouse/                     Data warehousing & multidimensional OLAP
+│       ├── olap_engine.py             Hybrid in-memory/SQL multidimensional OLAP engine
+│       ├── session_preprocessor.py    Web/app session validation, dedup & encoding
+│       ├── star_schema_etl.py         Idempotent chunked ETL loader for Supabase
+│       └── supabase_client.py         Supabase client factory & connection pooling
+├── tests/                             Automated test suite (pytest)
+│   ├── conftest.py                    Global fixtures and dataset lifecycle cleanup
+│   ├── test_phase1_profiling.py       Phase 1: File inspection, schema & suitability
+│   ├── test_phase2_preprocessing.py   Phase 2: Cleaning pipeline, outlier audit, deletion
+│   ├── test_phase3_eda.py             Phase 3: EDA metrics, trends, geography, seasonality
+│   ├── test_phase4_ml.py              Phase 4: RFM clustering & repeat purchase ML
+│   ├── test_phase5_apriori.py         Phase 5: Market basket mining & recommendations
+│   ├── test_phase6_warehouse.py       Phase 6/7: Star schema DDL, ETL loader, Supabase
+│   ├── test_phase9_10_olap.py         Phase 9/10: OLAP engine, 3D cube & defect checks
+│   └── test_universal_pipeline.py     Universal ingestion across arbitrary tabular files
+├── package.json                       Frontend asset specifications (Three.js)
+├── requirements.txt                   Python dependencies
+└── readme.md                          Project introduction & quick start guide
 ```
 
-## 4. Configuration and startup
+---
 
-### Configuration
+## 4. Configuration & Startup
 
-[`src/config.py`](src/config.py) loads `.env` using `python-dotenv` and creates a Pydantic `Settings` object. Defaults include:
+### Settings ([`src/config.py`](src/config.py))
 
-- Host: `127.0.0.1`
-- Port: `8000`
-- API prefix: `/api`
-- Raw data directory: `data/raw`
-- Processed data directory: `data/processed`
-- Output directory: `outputs`
-- Profiling directory: `outputs/profiling`
+Environment variables are loaded from `.env` via `pydantic-settings`:
 
-The repository includes [`.env.example`](.env.example). Copy it to `.env` if custom paths or database-related settings are needed.
+| Setting | Default | Description |
+|---|---|---|
+| `PROJECT_NAME` | `Smart Retail Intelligence Engine` | Application title |
+| `API_V1_STR` | `/api` | Root API route prefix |
+| `HOST` | `127.0.0.1` | Local server binding host |
+| `PORT` | `8000` | Local server binding port |
+| `DATA_RAW_DIR` | `data/raw` | Path for raw input files |
+| `DATA_PROCESSED_DIR` | `data/processed` | Path for cleaned datasets |
+| `OUTPUTS_DIR` | `outputs` | Path for reports and registry catalog |
+| `SUPABASE_URL` | `""` | Supabase Cloud project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | `""` | Supabase service-role secret key |
+| `SUPABASE_DB_HOST` | `""` | Direct PostgreSQL host |
+| `SUPABASE_DB_PORT` | `5432` | PostgreSQL port |
+| `SUPABASE_DB_NAME` | `postgres` | Database name |
+| `SUPABASE_DB_USER` | `postgres` | Database user |
+| `SUPABASE_DB_PASSWORD` | `""` | Database password |
 
-The current analytics implementation reads CSV/Excel files and performs in-memory Pandas analysis. Although configuration contains PostgreSQL/Supabase fields, there is no active database client or ORM path in the current source.
+> [!NOTE]
+> If Supabase credentials are not configured in `.env`, the system operates in resilient local fallback mode: all analytics and OLAP operations execute in-memory using Pandas, while warehouse ETL routes report current connection readiness.
 
-### Run the application on Windows
+### Running the Application
 
 ```powershell
-cd C:\Users\KIIT\Desktop\SmartRetailIntelligence
-py -3.10 -m venv .venv
+# 1. Activate virtual environment
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m uvicorn src.app.main:app --reload --host 127.0.0.1 --port 8000
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Launch application server
+uvicorn src.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Open:
+Access:
+- **Interactive Dashboard:** http://127.0.0.1:8000/
+- **Interactive Swagger Docs:** http://127.0.0.1:8000/docs
+- **ReDoc Documentation:** http://127.0.0.1:8000/redoc
+- **System Health:** http://127.0.0.1:8000/api/health
 
-- Dashboard: http://127.0.0.1:8000/
-- API documentation: http://127.0.0.1:8000/docs
-- Health check: http://127.0.0.1:8000/api/health
+---
 
-The UI and backend are therefore started by one command. The browser UI is static content served by FastAPI; it is not a separately started Node process.
+## 5. Dataset Management & Lifecycle
 
-## 5. End-to-end data lifecycle
+### Registry ([`src/preprocessing/dataset_registry.py`](src/preprocessing/dataset_registry.py))
 
-### 5.1 File loading
+All uploaded, processed, and benchmark datasets are tracked in `outputs/dataset_registry.json`.
 
-[`src/profiling/data_loader.py`](src/profiling/data_loader.py) is the common file boundary.
+- **Registration (`register_dataset`):** Records dataset ID, friendly name, raw/cleaned/basket paths, suitability assessment, cleaning metrics, and active OLAP status.
+- **Activation (`set_active_dataset`):** Designates exactly one dataset as the active context for all dashboard analytics and OLAP cubes.
+- **Deletion (`delete_dataset`):**
+  - Unregisters the dataset from `dataset_registry.json`.
+  - Optionally removes uploaded raw and cleaned files from disk.
+  - Safeguards repository benchmark files (`online_retail_II.xlsx` and `online_retail_cleaned.csv`) from being deleted.
+  - Automatically activates the next available dataset (e.g., `online_retail_ii`) if the deleted dataset was active.
 
-`DatasetLoader.inspect_file`:
+### UI Dropdown & Removal Button
 
-- Accepts a path or an in-memory file stream.
-- Validates `.csv`, `.xlsx`, and `.xls` extensions.
-- Reports file size and Excel sheet names.
+The dashboard header features:
+1. `#dataset-select`: Switches active dataset across all tabs.
+2. `#btn-remove-dataset`: An alert-guarded button with `.btn-outline-danger` styling directly beside the dropdown. Clicking triggers `DELETE /api/preprocessing/datasets/{dataset_id}`, purges the entry, reloads the dropdown, and refreshes all active tabs.
+3. `#btn-upload`: Opens the universal upload modal to ingest, clean, and profile new datasets.
 
-`DatasetLoader.load_data`:
+---
 
-- Reads CSV using multiple encodings (`utf-8`, `latin1`, `utf-8-sig`, and `cp1252`).
-- Reads Excel sheets with `openpyxl` and can stack multiple sheets.
-- Preserves identifier-like columns as strings.
-- Removes float-looking customer ID suffixes such as `12345.0`.
-- Supports sampling through `sample_size`.
-- Rejects empty or unreadable tabular files.
+## 6. Analytical & Mining Engines
 
-### 5.2 Schema detection
+### 6.1 Dataset Resolver ([`src/analytics/dataset_resolver.py`](src/analytics/dataset_resolver.py))
 
-[`src/profiling/schema_detector.py`](src/profiling/schema_detector.py) maps arbitrary source headers to canonical fields:
+Acts as the single point of entry for all analytical engines. Given an optional `dataset_id`, file path, or in-memory DataFrame:
+- Resolves the active or specified dataset from `DatasetRegistry`.
+- Discovers semantic column roles (prioritizing `stock_code` as product SKU and `description` as product label).
+- Computes `TotalRevenue = Quantity * UnitPrice` if not present.
+- Normalizes datetime values.
 
-| Canonical field | Meaning |
-|---|---|
-| `invoice_no` | Transaction/order/invoice identifier |
-| `stock_code` | Product or SKU identifier |
-| `description` | Product description |
-| `quantity` | Units purchased |
-| `invoice_date` | Transaction timestamp |
-| `unit_price` | Price per unit |
-| `customer_id` | Customer account identifier |
-| `country` | Country or region |
+### 6.2 Exploratory Data Analysis ([`src/analytics/eda_engine.py`](src/analytics/eda_engine.py))
 
-Matching is attempted in three stages:
+Computes verified retail metrics:
+- **Product Catalog Count:** Explicitly counts distinct `stock_code` SKUs (4,631 in benchmark) and distinct `description` values (5,241).
+- **Average Order Value (AOV):** Defined strictly as `Total Revenue / Distinct Invoices` (£469.98 in benchmark).
+- **Temporal Trends:** Monthly and quarterly revenue and order volumes with month-over-month growth rates.
+- **Pareto Concentration:** Evaluates top 20% customer revenue contribution.
 
-1. Exact normalized canonical name.
-2. Known aliases.
-3. Partial substring matching.
+### 6.3 Customer RFM Segmentation ([`src/analytics/rfm_engine.py`](src/analytics/rfm_engine.py))
 
-The result contains forward and reverse mappings, missing required/extended fields, unmapped columns, and per-field confidence values.
+- Calculates per-customer Recency (days since last purchase), Frequency (distinct invoice count), and Monetary value (total spend).
+- Applies `log1p` transformations and standard scaling.
+- Evaluates K-Means clustering ($k=4$) with silhouette scoring.
+- **Semantic Guardrails:** Overrides raw Euclidean cluster labels to guarantee that lapsed customers (e.g., Customer 12346 with recency 326 days) are labeled "At Risk" rather than "Champions".
 
-### 5.3 Semantic role detection
+### 6.4 Repeat Purchase Machine Learning ([`src/analytics/repeat_purchase_ml.py`](src/analytics/repeat_purchase_ml.py))
 
-[`src/profiling/column_role_detector.py`](src/profiling/column_role_detector.py) independently infers roles from names, data types, cardinality, and sample values. Possible roles include:
+- Segments transactions by temporal cutoff with a configurable prediction window (default 30 days).
+- Engineers RFM features, tenure, and purchase velocity on historical window.
+- Trains and benchmarks:
+  - `DummyClassifier(strategy="most_frequent")` baseline model.
+  - `LogisticRegression(max_iter=1000)`
+  - `RandomForestClassifier(n_estimators=100, random_state=42)`
+- Evaluates Accuracy, Precision, Recall, F1-Score, and empirical ROC-AUC.
+- Normalizes Random Forest feature importances so that all percentage weights strictly sum to 100.0%.
 
-- Transaction, customer, product, and primary identifiers.
-- Timestamp.
-- Monetary and quantity measures.
-- Continuous numeric values.
-- Categorical, geographic, binary, target, and text columns.
-- Constant columns.
+### 6.5 Market Basket Analysis ([`src/analytics/market_basket.py`](src/analytics/market_basket.py))
 
-These are suggestions used by the universal cleaning and dynamic analytics paths. They are not a database schema and can be overridden by callers in code.
+- Filters out non-merchandise service codes (`POST`, `DOT`, `M`, `BANK CHARGES`).
+- Constructs sparse boolean invoice-item transaction matrix.
+- Mines frequent itemsets via Apriori algorithm.
+- Generates association rules with Support, Confidence, and Lift.
+- **Threshold Integrity:** Enforces `allow_adaptive_fallback=False` by default, guaranteeing that user-specified thresholds are strictly respected and accurately reported in the response metadata.
 
-### 5.4 Profiling and feasibility evaluation
+---
 
-[`src/profiling/profiler.py`](src/profiling/profiler.py) orchestrates a non-destructive profile:
+## 7. Data Warehousing & OLAP Architecture
 
-1. Loads the file.
-2. Detects canonical schema mappings.
-3. Calculates per-column missingness, cardinality, samples, and numeric statistics.
-4. Calculates retail quality metrics such as duplicate rows, missing customer IDs, non-positive quantities/prices, cancellations, and date coverage.
-5. Runs the suitability checks.
-6. Infers semantic roles.
-7. Produces a JSON-compatible report and a readable Markdown summary.
-8. Saves reports under `outputs/profiling/` when requested.
+### 7.1 Star Schema ([`migrations/001_star_schema.sql`](migrations/001_star_schema.sql))
 
-[`src/profiling/suitability_evaluator.py`](src/profiling/suitability_evaluator.py) checks whether a dataset can support:
-
-- Preprocessing and quality checks.
-- EDA.
-- Product sales analysis.
-- RFM.
-- Repeat-purchase prediction.
-- Apriori market basket analysis.
-- Star-schema-style fields.
-- OLAP-style analysis.
-- Additional capability registry items such as correlation, time series, classification, regression, and generic clustering.
-
-The evaluator returns a status, summary, columns used, missing prerequisites, detected quality issues, and recommendations.
-
-## 6. Preprocessing paths
-
-There are two complementary cleaning engines.
-
-### 6.1 Universal cleaner
-
-[`src/preprocessing/universal_cleaner.py`](src/preprocessing/universal_cleaner.py) is intended for arbitrary uploads and previews.
-
-It first detects one of:
-
-- `retail_transaction`
-- `time_series_tabular`
-- `generic_tabular`
-
-It then generates or executes a configuration-driven plan. Generic behavior includes:
-
-- Header normalization.
-- Exact duplicate handling.
-- Configurable missing numeric/categorical strategies.
-- Non-destructive IQR outlier detection.
-
-Retail-specific rules are only applied when retail structure is detected or explicitly selected:
-
-- Remove cancellation invoices beginning with `C`.
-- Remove non-positive quantities.
-- Remove non-positive prices.
-- Optionally drop missing customer IDs.
-
-The cleaner records an audit trail of changes rather than silently changing the dataset.
-
-### 6.2 Retail preprocessing pipeline
-
-[`src/preprocessing/pipeline.py`](src/preprocessing/pipeline.py) is the full retail pipeline used to create analytics-ready artifacts.
-
-The implementation performs the following sequence:
-
-1. Load and inspect the source.
-2. Detect canonical retail fields.
-3. Reject files missing critical transaction fields: invoice, product, quantity, price, or date.
-4. Rename mapped source columns to the internal retail names.
-5. Add safe defaults for optional fields such as description, country, and customer ID.
-6. Assess raw quality.
-7. Strip whitespace from text fields.
-8. Remove missing identifiers/descriptions and handle customer IDs.
-9. Remove cancellation invoices.
-10. Remove non-positive quantities.
-11. Remove non-positive unit prices.
-12. Remove exact duplicate records.
-13. Parse dates and remove invalid timestamps.
-14. Convert numeric fields and normalize identifiers.
-15. Engineer `TotalRevenue`, year/month/quarter/day/time fields.
-16. Calculate IQR outlier statistics without deleting outliers.
-17. Produce a separate invoice-product basket input.
-18. Validate invariants such as revenue calculation and remaining required values.
-19. Export cleaned and basket CSV files plus summary reports.
-
-The main calculated metric is:
+The data warehouse follows a dimensional star schema:
 
 ```text
-TotalRevenue = Quantity * UnitPrice
+              +-------------------+
+              |     dim_date      |
+              +-------------------+
+              | PK date_key       |
+              |    full_date      |
+              |    year, quarter  |
+              |    month, day     |
+              |    day_of_week    |
+              |    is_weekend     |
+              +---------+---------+
+                        |
++-------------------+   |   +-------------------+
+|   dim_customer    |   |   |    dim_product    |
++-------------------+   |   +-------------------+
+| PK customer_key   |   |   | PK product_key    |
+|    customer_id    |   |   |    stock_code     |
+|    customer_type  |   |   |    description    |
++---------+---------+   |   |    category       |
+          |             |   +---------+---------+
+          |             |             |
+          |    +--------+--------+    |
+          +--->|   fact_sales    |<---+
+               +-----------------+
+               | PK sales_key    |
+               | FK date_key     |
+               | FK customer_key |
+               | FK product_key  |
+               | FK geo_key      |
+               |    invoice_no   |
+               |    quantity     |
+               |    unit_price   |
+               |    total_amount |
+               +--------+--------+
+                        |
+              +---------+---------+
+              |   dim_geography   |
+              +-------------------+
+              | PK geo_key        |
+              |    country        |
+              |    region         |
+              +-------------------+
 ```
 
-The pipeline returns before/after row counts, retention, revenue, invoices, customers, products, date range, cleaning summary, rollups, outlier statistics, basket statistics, validation checks, and output paths.
+### 7.2 Star Schema ETL Loader ([`src/warehouse/star_schema_etl.py`](src/warehouse/star_schema_etl.py))
 
-## 7. Dataset registry and resolution
+- **Idempotency:** Inserts dimensions using `ON CONFLICT DO NOTHING` or composite natural keys.
+- **Chunked Processing:** Streams fact table inserts in configurable batch sizes (default 5,000 rows) to prevent network timeouts.
+- **Surrogate Key Resolution:** Maps natural invoice and SKU codes to dimensional surrogate integer keys.
 
-### Dataset registry
+### 7.3 Hybrid OLAP Engine ([`src/warehouse/olap_engine.py`](src/warehouse/olap_engine.py))
 
-[`src/preprocessing/dataset_registry.py`](src/preprocessing/dataset_registry.py) persists dataset metadata in `outputs/dataset_registry.json`.
+Provides multidimensional online analytical processing across 5 business hierarchies:
+1. **Time:** Year $\rightarrow$ Quarter $\rightarrow$ Month $\rightarrow$ Day.
+2. **Geography:** Region $\rightarrow$ Country.
+3. **Customer:** Segment $\rightarrow$ Customer Type $\rightarrow$ Customer ID.
+4. **Product:** Category $\rightarrow$ Product / SKU.
+5. **Sales Channel:** Channel $\rightarrow$ Transaction Type.
 
-Each record can include:
+Supported Multidimensional Operations:
+- **Roll-Up:** Aggregates measures to higher conceptual levels (e.g., month $\rightarrow$ year).
+- **Drill-Down:** Disaggregates measures to lower conceptual levels (e.g., year $\rightarrow$ quarter $\rightarrow$ month).
+- **Slice:** Fixes one dimension to a single coordinate (e.g., `country = 'United Kingdom'`).
+- **Dice:** Filters two or more dimensions simultaneously across sub-ranges.
+- **3D Cube Coordinates:** Projects aggregated cells into $(X, Y, Z)$ normalized 3D space with bounding metrics for WebGL rendering.
 
-- Dataset ID and display name.
-- Raw, cleaned, and basket paths.
-- Format and file size.
-- Suitability summary.
-- Cleaning status.
-- OLAP readiness.
-- Active-dataset flag.
-- Aggregate metrics.
+---
 
-Only one dataset is intended to be active for OLAP/analytics at a time. The registry also removes records whose files no longer exist, while preserving the built-in benchmark record.
+## 8. HTTP API Reference
 
-### Dataset resolver
+All routes are mounted under the `/api` prefix.
 
-[`src/analytics/dataset_resolver.py`](src/analytics/dataset_resolver.py) is the common input adapter for analytics engines.
-
-It can resolve data from:
-
-1. An in-memory DataFrame.
-2. An explicit file path.
-3. A registered dataset ID.
-4. The active registered dataset.
-5. The benchmark cleaned CSV as a final fallback.
-
-After loading, it discovers analytical roles, creates a revenue metric when possible, and parses the date column. Every analytics engine receives the resolved DataFrame and its discovered column mapping.
-
-## 8. Analytics engines
-
-### 8.1 EDA
-
-[`src/analytics/eda_engine.py`](src/analytics/eda_engine.py) calculates:
-
-- Revenue, units, transaction count, products, customers, and average order value.
-- Monthly and quarterly trends with growth rates.
-- Top products and categories.
-- Geographic breakdowns.
-- Day-of-week and hourly seasonality.
-- Customer spending distribution and Pareto analysis.
-- Numerical statistics.
-- Cancellation analysis.
-- A combined full EDA report.
-
-The engine is mapping-driven. It can use canonical retail columns or semantically similar columns discovered in another dataset.
-
-### 8.2 RFM segmentation
-
-[`src/analytics/rfm_engine.py`](src/analytics/rfm_engine.py) requires a customer, timestamp, and monetary field.
-
-It:
-
-1. Excludes guest placeholders when real customer IDs exist.
-2. Computes per-customer recency, frequency, and monetary value.
-3. Applies `log1p` transformations.
-4. Standardizes the three features.
-5. Runs deterministic K-Means with a configurable `k` and random seed.
-6. Calculates a silhouette score.
-7. Profiles clusters and maps them to business labels such as Champions and At Risk.
-
-RFM returns an unsupported response when there are too few tracked customers or required fields are missing.
-
-### 8.3 Repeat-purchase ML
-
-[`src/analytics/repeat_purchase_ml.py`](src/analytics/repeat_purchase_ml.py) predicts whether a customer purchases again after the observation cutoff.
-
-Suitability requires:
-
-- Customer identifiers.
-- Dates.
-- A monetary measure.
-- At least 20 non-guest customers.
-- At least 60 days of temporal span.
-
-Feature engineering uses data on or before the cutoff date:
-
-- Recency.
-- Tenure.
-- Frequency.
-- Total monetary value.
-- Average monetary value.
-- Total quantity.
-
-The target is whether the customer appears in the following prediction window, defaulting to 30 days. The engine benchmarks:
-
-- A majority-class baseline.
-- Logistic regression.
-- Random forest.
-
-It reports accuracy, precision, recall, F1, ROC-AUC when calculable, and the confusion matrix.
-
-### 8.4 Market basket analysis
-
-[`src/analytics/market_basket.py`](src/analytics/market_basket.py) supports several input shapes:
-
-1. Vertical transaction/product rows.
-2. A delimited item-list column.
-3. Horizontal item columns.
-4. One-hot/boolean item matrices.
-
-It removes known service/non-merchandise codes, builds baskets, and mines:
-
-- Frequent itemsets.
-- Association rules.
-- Support.
-- Confidence.
-- Lift.
-- Product recommendations based on antecedents/consequents.
-
-Mining can cap the transaction sample size for faster responses on large files.
-
-## 9. HTTP API
-
-All routers are mounted below `/api`.
-
-### Application and health
-
-| Method | Path | Purpose |
+### Application Health
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/` | Serves the dashboard |
-| `GET` | `/dashboard` | Serves the dashboard |
-| `GET` | `/api/health` | Returns service and configuration health |
+| `GET` | `/` | Serves static dashboard HTML |
+| `GET` | `/dashboard` | Dashboard alias |
+| `GET` | `/api/health` | Service health, Supabase readiness, and active dataset |
 
-### Dataset discovery and profiling
-
-| Method | Path | Purpose |
+### Dataset Discovery & Management
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/datasets/available` | Scan `data/raw` and `data/processed` |
-| `POST` | `/api/datasets/profile` | Profile a local dataset |
-| `POST` | `/api/datasets/profile/upload` | Profile an uploaded file |
-| `GET` | `/api/datasets/profile/latest` | Read the latest saved profile |
-| `POST` | `/api/datasets/inspect` | Inspect upload roles, missingness, and preview |
-| `POST` | `/api/datasets/feasibility` | Evaluate supported capabilities |
-| `POST` | `/api/datasets/plan-cleaning` | Generate a cleaning plan |
-| `POST` | `/api/datasets/universal-upload` | Upload, clean, register, and return universal results |
+| `GET` | `/api/datasets/available` | Scans raw and processed directories for datasets |
+| `POST` | `/api/datasets/profile` | Profiles a local dataset file |
+| `POST` | `/api/datasets/profile/upload` | Profiles an uploaded CSV/Excel file in-memory |
+| `POST` | `/api/datasets/universal-upload` | Ingests, cleans, profiles, and registers arbitrary tabular file |
+| `DELETE` | `/api/datasets/{dataset_id}` | Removes dataset from catalog and purges associated files |
 
-### Preprocessing and registry
-
-| Method | Path | Purpose |
+### Preprocessing & Registry
+| Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/preprocessing/upload` | Upload and run the retail pipeline |
-| `POST` | `/api/preprocessing/run` | Run preprocessing on a local path |
-| `GET` | `/api/preprocessing/report` | Read a preprocessing report |
-| `GET` | `/api/preprocessing/status` | Return preprocessing status |
-| `GET` | `/api/preprocessing/datasets` | List registered datasets and active ID |
-| `POST` | `/api/preprocessing/set-active/{dataset_id}` | Set the active dataset |
+| `POST` | `/api/preprocessing/upload` | Runs 11-step retail pipeline on uploaded file |
+| `POST` | `/api/preprocessing/run` | Runs pipeline on existing local file |
+| `GET` | `/api/preprocessing/report` | Returns cleaning audit summary and data quality report |
+| `GET` | `/api/preprocessing/status` | Returns OLAP readiness and active dataset metadata |
+| `GET` | `/api/preprocessing/datasets` | Lists all registered datasets in catalog |
+| `POST` | `/api/preprocessing/set-active/{dataset_id}` | Sets active dataset for OLAP and analytics |
 | `POST` | `/api/preprocessing/datasets/{dataset_id}/activate` | Alias for activation |
+| `DELETE` | `/api/preprocessing/datasets/{dataset_id}` | Removes dataset from catalog and purges associated files |
 
-### EDA, segmentation, ML, and basket analysis
-
-| Method | Path | Purpose |
+### Analytics & Machine Learning
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/analytics/eda/overview` | KPI overview |
-| `GET` | `/api/analytics/eda/trends` | Monthly and quarterly trends |
-| `GET` | `/api/analytics/eda/products` | Product/category rankings |
-| `GET` | `/api/analytics/eda/geography` | Geographic insights |
-| `GET` | `/api/analytics/eda/seasonality` | Temporal seasonality |
-| `GET` | `/api/analytics/eda/customer-distribution` | Customer distribution and Pareto data |
-| `POST` | `/api/analytics/eda/run` | Full EDA report |
-| `POST` | `/api/analytics/rfm/run` | Run RFM clustering |
-| `GET` | `/api/analytics/rfm/segments` | Fetch RFM segments |
-| `POST` | `/api/analytics/repeat-purchase/train` | Train repeat-purchase models |
-| `POST` | `/api/analytics/basket/mine` | Mine Apriori rules |
-| `GET` | `/api/analytics/basket/rules` | Fetch basket rules |
-| `GET` | `/api/analytics/basket/recommend` | Get product recommendations |
+| `GET` | `/api/analytics/eda/overview` | Core retail KPIs (Revenue, SKUs, AOV, Orders) |
+| `GET` | `/api/analytics/eda/trends` | Monthly and quarterly revenue and growth trends |
+| `GET` | `/api/analytics/eda/products` | Top products and category rankings |
+| `GET` | `/api/analytics/eda/geography` | Geographic revenue breakdown |
+| `GET` | `/api/analytics/eda/seasonality` | Day-of-week and hourly seasonality profiles |
+| `GET` | `/api/analytics/eda/customer-distribution` | Customer spend tiers and Pareto distribution |
+| `POST` | `/api/analytics/eda/run` | Full EDA execution report |
+| `POST` | `/api/analytics/rfm/run` | Executes RFM clustering ($k=4$) with semantic guardrails |
+| `GET` | `/api/analytics/rfm/segments` | Returns customer segment distribution |
+| `POST` | `/api/analytics/repeat-purchase/train` | Trains and benchmarks repeat-purchase models |
+| `POST` | `/api/analytics/basket/mine` | Mines association rules with strict threshold integrity |
+| `GET` | `/api/analytics/basket/rules` | Retrieves cached association rules |
+| `GET` | `/api/analytics/basket/recommend` | Retrieves cross-sell product bundle recommendations |
 
-The request and response contracts are defined in:
+### Cloud Warehouse & Star Schema ETL
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/warehouse/etl/run` | Triggers idempotent ETL loading into Supabase |
+| `GET` | `/api/warehouse/etl/status` | Returns latest ETL execution metadata |
+| `GET` | `/api/warehouse/health` | Validates Supabase connection and table counts |
+| `GET` | `/api/warehouse/kpis/summary` | Queries high-performance star schema aggregate KPIs |
+| `GET` | `/api/warehouse/dimensions/summary` | Returns record counts for all star schema dimensions |
 
-- [`src/app/schemas/dataset_schemas.py`](src/app/schemas/dataset_schemas.py)
-- [`src/app/schemas/preprocessing_schemas.py`](src/app/schemas/preprocessing_schemas.py)
-- [`src/app/schemas/analytics_schemas.py`](src/app/schemas/analytics_schemas.py)
+### Multidimensional OLAP & 3D Cube
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/olap/config` | Retrieves available dimensions, hierarchies, and metrics |
+| `POST` | `/api/olap/query` | Executes slice, dice, rollup, or drilldown queries |
+| `POST` | `/api/olap/cube/3d-data` | Generates 3D cell coordinates and metrics for WebGL |
+| `GET` | `/api/olap/dimensions` | Lists dimensional values for UI filter dropdowns |
+| `POST` | `/api/olap/upload` | Uploads CSV directly for ad-hoc OLAP cube analysis |
 
-## 10. Browser dashboard
+---
 
-The dashboard is served from [`src/app/static/index.html`](src/app/static/index.html), styled by [`src/app/static/styles.css`](src/app/static/styles.css), and controlled by [`src/app/static/app.js`](src/app/static/app.js).
+## 9. Browser Dashboard & 3D Visualizer
 
-The JavaScript uses:
+The frontend is served from `src/app/static/`:
+- **HTML:** [`index.html`](src/app/static/index.html) — Semantic HTML5 layout with accessible navigation, modal dialogs, and 3D canvas viewport.
+- **CSS:** [`styles.css`](src/app/static/styles.css) — Custom emerald-green design system (`#059669`, `#10b981`, `#ecfdf5`), dark glassmorphism, responsive data grids, and button variants.
+- **JavaScript:** [`app.js`](src/app/static/app.js) — Single-page application logic, Chart.js visualizations, Three.js WebGL scene management, and dynamic state reactivity.
 
-```javascript
-const API = '/api';
-```
+### Dashboard Tabs
 
-There is no hard-coded separate backend origin. This means the dashboard works naturally when served by the same FastAPI process and avoids a separate frontend dev server.
+1. **Tab 1 — Overview & EDA:**
+   - KPI summary cards with dynamic `#data-badge` validation.
+   - Monthly and quarterly revenue trajectory charts.
+   - Top SKU rankings, geographic tables, and hourly seasonality heatmaps.
+2. **Tab 2 — Customer Segments (RFM):**
+   - Cluster distribution cards (Champions, Loyal, At Risk, Hibernating).
+   - Recency vs. Frequency scatter representations.
+   - Customer profile tables with semantic classification tags.
+3. **Tab 3 — Repeat Purchase ML:**
+   - 30-day temporal observation model comparisons.
+   - Empirical Dummy Baseline vs. Logistic Regression vs. Random Forest.
+   - Normalized feature importance bars (summing to 100.0%) and confusion matrix.
+4. **Tab 4 — Market Basket Analysis:**
+   - Interactive Support and Confidence slider controls.
+   - Association rule table with Sort by Lift, Support, or Confidence.
+   - Frequent itemset bundles and cross-sell recommendation cards.
+5. **Tab 5 — Interactive 3D OLAP Cube Visualizer:**
+   - Real-time Three.js WebGL rendering of multidimensional cube cells.
+   - Interactive X, Y, Z axis dimension selectors (Time, Product, Customer, Geography).
+   - Mouse hover cell picking with tooltip displaying exact dimension values and revenue.
+   - Cell inspection panel with dynamic slice aggregation table and 2D bar chart.
 
-The UI flow is:
+---
 
-1. On `DOMContentLoaded`, initialize tabs, upload controls, basket controls, and dataset loading.
-2. Load registered datasets from `/api/preprocessing/datasets`.
-3. Select or activate the current dataset.
-4. Load EDA, RFM, repeat-purchase ML, and basket data.
-5. Render KPI cards, tables, status badges, segment cards, ML metrics, rules, and recommendations.
-6. Uploading a file posts `FormData` to `/api/datasets/universal-upload`, then refreshes the registry and analytics.
+## 10. Automated Testing
 
-The dashboard escapes dynamic text through `esc()` before inserting it into HTML and presents API failures through the upload/status UI.
-
-## 11. Tests
-
-The tests use pytest, FastAPI `TestClient`, and synthetic Pandas DataFrames.
-
-| Test file | Coverage |
-|---|---|
-| [`tests/test_phase1_profiling.py`](tests/test_phase1_profiling.py) | Schema mapping, file loading, profiling, feasibility, health, and profile APIs |
-| [`tests/test_phase2_preprocessing.py`](tests/test_phase2_preprocessing.py) | Retail cleaning rules, outlier retention, basket preparation, rejection paths, and registry APIs |
-| [`tests/test_phase3_eda.py`](tests/test_phase3_eda.py) | Dynamic role resolution, EDA for POS and customer-tracked data, and EDA APIs |
-| [`tests/test_phase4_ml.py`](tests/test_phase4_ml.py) | RFM suitability/clustering and repeat-purchase temporal training |
-| [`tests/test_phase5_apriori.py`](tests/test_phase5_apriori.py) | Basket suitability, rule mining, recommendations, and basket APIs |
-| [`tests/test_universal_pipeline.py`](tests/test_universal_pipeline.py) | Retail, generic, mixed-type, date-only, tiny, empty, corrupt, and upload cases |
-
-Common test fixtures are in [`tests/conftest.py`](tests/conftest.py). The session cleanup fixture removes temporary generated datasets and restores the benchmark dataset as active.
-
-Run the suite from the repository root:
+The repository contains 8 automated test suites covering all phases with 100% pass rate:
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pytest
+# Run the entire test suite
+pytest tests/ -v
+
+# Run targeted Phase 2 and Phase 9/10 tests
+pytest tests/test_phase2_preprocessing.py tests/test_phase9_10_olap.py -v
 ```
 
-## 12. Important current behavior and boundaries
+### Test Suite Coverage
 
-### The documented architecture is ahead of the current implementation in places
+| Test Module | Phase Coverage | Key Assertions |
+|---|---|---|
+| [`tests/test_phase1_profiling.py`](tests/test_phase1_profiling.py) | Phase 1 | File loading, schema mapping, 8-point suitability assessment, health check APIs. |
+| [`tests/test_phase2_preprocessing.py`](tests/test_phase2_preprocessing.py) | Phase 2 | 11-step cleaning rules, cancellation removal, outlier profiling, POS support, dataset deletion APIs. |
+| [`tests/test_phase3_eda.py`](tests/test_phase3_eda.py) | Phase 3 | Revenue calculation, KPI aggregation, monthly trends, geographic grouping, seasonality. |
+| [`tests/test_phase4_ml.py`](tests/test_phase4_ml.py) | Phase 4 | RFM clustering, silhouette evaluation, 30-day repeat purchase ML evaluation. |
+| [`tests/test_phase5_apriori.py`](tests/test_phase5_apriori.py) | Phase 5 | Apriori itemset mining, rule generation, recommendation queries, threshold integrity. |
+| [`tests/test_phase6_warehouse.py`](tests/test_phase6_warehouse.py) | Phases 6 & 7 | Star schema DDL verification, ETL loader idempotency, surrogate keys, Supabase health. |
+| [`tests/test_phase9_10_olap.py`](tests/test_phase9_10_olap.py) | Phases 9 & 10 | OLAP roll-up, drill-down, slice, dice, 3D cube coordinates, and 5 report defect checks. |
+| [`tests/test_universal_pipeline.py`](tests/test_universal_pipeline.py) | Universal | Dynamic ingestion of retail, non-retail, corrupt, empty, and arbitrary tabular formats. |
 
-The repository overview mentions PostgreSQL, a star schema, OLAP SQL, and a Next.js dashboard. The current source does not contain:
+---
 
-- A `frontend` directory.
-- A `backend` directory.
-- `package.json`.
-- SQLAlchemy models or database migrations.
-- Active PostgreSQL query code.
-- A separate Next.js application.
+## 11. Defect Regression Protections
 
-The working implementation is Pandas-based and file-backed, with FastAPI serving the static dashboard.
+The test suite explicitly protects against 5 confirmed defects from the project audit report:
 
-### Two preprocessing models coexist
-
-- `UniversalCleaner` is adaptive and supports generic tabular files.
-- `PreprocessingPipeline` is stricter and creates the canonical retail analytics artifacts.
-
-Callers should choose the path intentionally. A generic dataset may be accepted by universal upload while remaining unsuitable for RFM, revenue EDA, or the full retail pipeline.
-
-### Analytics are recomputed per request
-
-The resolver loads the selected file and each engine computes results in memory. The registry stores metadata and paths, not calculated model objects or a database cache. Large datasets can therefore make repeated dashboard requests expensive.
-
-### Active dataset controls dashboard context
-
-The dashboard passes the selected `dataset_id` on analytics requests. If no ID is supplied, the resolver uses the active registry record, then falls back to the benchmark cleaned CSV when available.
-
-### Error handling
-
-Routers convert engine failures into HTTP 400 responses with the exception text as the detail. File validation failures are generally reported as 400, missing resources as 404, and profiling failures as 500. The dashboard turns non-2xx responses into JavaScript errors.
-
-## 13. Typical request flow
-
-### Uploading a retail file
-
-```text
-POST /api/preprocessing/upload
-  -> save upload to data/raw/
-  -> profile sample
-  -> detect canonical fields
-  -> run suitability checks
-  -> run PreprocessingPipeline
-  -> write *_cleaned.csv and *_basket.csv
-  -> register paths and metrics in outputs/dataset_registry.json
-  -> optionally mark active
-```
-
-### Loading the dashboard
-
-```text
-GET /
-  -> FastAPI returns src/app/static/index.html
-  -> browser loads app.js and styles.css
-  -> app.js requests registered datasets
-  -> browser requests analytics endpoints for the active dataset
-  -> engines resolve the file and compute results
-  -> browser renders the returned JSON
-```
-
-### Running EDA
-
-```text
-GET /api/analytics/eda/overview?dataset_id=<id>
-  -> DatasetResolver.resolve_dataset
-  -> discover semantic columns
-  -> ensure revenue/date/quantity fields
-  -> EDAEngine.get_overview_kpis
-  -> JSON response
-```
-
-## 14. Extension points
-
-### Add a new supported column alias
-
-Update [`src/profiling/schema_detector.py`](src/profiling/schema_detector.py) in `FIELD_ALIASES`.
-
-### Add a new inferred role
-
-Add a role constant and detection rule in [`src/profiling/column_role_detector.py`](src/profiling/column_role_detector.py), then update the resolver if analytics need to consume it.
-
-### Add an analytics measure
-
-Implement a method in the relevant engine, expose it through [`src/app/routers/analytics.py`](src/app/routers/analytics.py), define a Pydantic contract if needed, and render it in [`src/app/static/app.js`](src/app/static/app.js).
-
-### Add a cleaning rule
-
-For universal behavior, update [`src/preprocessing/universal_cleaner.py`](src/preprocessing/universal_cleaner.py). For canonical retail exports, update [`src/preprocessing/pipeline.py`](src/preprocessing/pipeline.py) and its validation/reporting output.
-
-### Add a new dataset state
-
-Update [`src/preprocessing/dataset_registry.py`](src/preprocessing/dataset_registry.py), the registry Pydantic models, and the activation/list endpoints together so persisted metadata and API responses remain consistent.
-
-## 15. Recommended development order
-
-When changing the system, use this order:
-
-1. Add or update a focused test with the intended behavior.
-2. Confirm how the source columns are loaded and mapped.
-3. Update the domain engine or pipeline.
-4. Update the router contract and Pydantic schema.
-5. Update the dashboard request/rendering code if the response changes.
-6. Run the targeted tests, then the full suite.
-7. Verify the endpoint manually through `/docs` or the dashboard.
-
+1. **Product Catalog Count (4,631 SKUs):**
+   - *Issue:* Descriptions (5,241) were previously counted instead of distinct `stock_code` SKUs (4,631).
+   - *Protection:* `DatasetResolver` prioritizes `stock_code` as product SKU and `description` as product label. Verified by `test_defect_1_sku_catalog_count_is_4631`.
+2. **Customer 12346 Segmentation ("At Risk"):**
+   - *Issue:* Lapsed customer with 326 days recency was previously categorized as "Champions" due to high historic spend.
+   - *Protection:* Semantic recency guardrail reclassifies high-spend lapsed customers to "At Risk". Verified by `test_defect_2_customer_12346_not_champions`.
+3. **ML Baseline & Feature Importance Integrity:**
+   - *Issue:* Baseline ROC-AUC was hardcoded to 0.5 and feature importances did not sum to 100%.
+   - *Protection:* Empirical evaluation using `DummyClassifier` and normalization ensuring Random Forest feature importances strictly sum to 100.0%. Verified by `test_defect_3_repeat_purchase_metrics_and_baseline`.
+4. **Market Basket Threshold Integrity:**
+   - *Issue:* Apriori silently lowered support and confidence behind the user's back.
+   - *Protection:* Enforces `allow_adaptive_fallback=False` by default; metadata accurately reports requested vs. effective thresholds. Verified by `test_defect_4_market_basket_threshold_integrity`.
+5. **Average Order Value & Dynamic Badge (£469.98):**
+   - *Issue:* AOV definition was ambiguous and frontend badge displayed hardcoded values.
+   - *Protection:* Verified AOV formula `Total Revenue / Distinct Invoices` equals £469.98 on benchmark, and `#data-badge` dynamically binds to active dataset metadata. Verified by `test_defect_5_aov_documentation_and_badge`.

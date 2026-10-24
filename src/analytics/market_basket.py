@@ -74,7 +74,7 @@ class MarketBasketEngine:
         """Extracts cleaned transaction itemsets across all supported formats."""
         import re
         trans_col = self.mappings.get("transaction_col")
-        prod_col = self.mappings.get("product_col")
+        prod_col = self.mappings.get("description_col") or self.mappings.get("product_col")
 
         # Format 1: Standard vertical format (trans_id, prod_name)
         if trans_col and prod_col and trans_col in self.df.columns and prod_col in self.df.columns:
@@ -162,6 +162,7 @@ class MarketBasketEngine:
         min_lift: float = 1.0,
         max_len: int = 3,
         sample_size: Optional[int] = 15000,
+        **kwargs,
     ) -> Dict[str, Any]:
         """
         Executes Apriori association rule mining.
@@ -197,30 +198,58 @@ class MarketBasketEngine:
         te_ary = te.fit(baskets).transform(baskets)
         df_encoded = pd.DataFrame(te_ary, columns=te.columns_)
 
-        # Adaptive support fallback: if min_support yields 0 itemsets, lower threshold dynamically
-        effective_support = min_support
-        frequent_itemsets = pd.DataFrame()
-        supports_to_try = [min_support, max(min_support / 2, 0.005), 0.002, 0.001]
+        # Mine frequent itemsets strictly obeying requested min_support
+        effective_support = float(min_support)
+        try:
+            frequent_itemsets = apriori(
+                df_encoded,
+                min_support=effective_support,
+                use_colnames=True,
+                max_len=max_len,
+            )
+        except Exception:
+            frequent_itemsets = pd.DataFrame()
 
-        for s in supports_to_try:
-            try:
-                frequent_itemsets = apriori(
-                    df_encoded,
-                    min_support=s,
-                    use_colnames=True,
-                    max_len=max_len,
-                )
-                if len(frequent_itemsets) >= 5 or s == supports_to_try[-1]:
-                    effective_support = s
-                    break
-            except Exception:
-                continue
+        # If zero frequent itemsets found and adaptive fallback explicitly enabled
+        threshold_adjusted = False
+        if frequent_itemsets.empty and kwargs.get("allow_adaptive_fallback", False):
+            for s in [max(min_support / 2, 0.005), 0.002, 0.001]:
+                try:
+                    frequent_itemsets = apriori(
+                        df_encoded,
+                        min_support=s,
+                        use_colnames=True,
+                        max_len=max_len,
+                    )
+                    if not frequent_itemsets.empty:
+                        effective_support = s
+                        threshold_adjusted = True
+                        break
+                except Exception:
+                    continue
 
         if frequent_itemsets.empty:
             return {
                 "is_supported": True,
                 "status": "NO_RULES_FOUND",
-                "message": f"No frequent itemsets satisfied minimum support of {min_support:.3f}. Try lowering min_support.",
+                "message": (
+                    f"No frequent itemsets satisfied minimum support of {min_support:.4f}. "
+                    "Try lowering min_support."
+                ),
+                "metadata": {
+                    "algorithm": "Apriori",
+                    "total_transactions_analyzed": n_baskets,
+                    "total_orders_in_dataset": total_orders,
+                    "sample_applied": (sample_size is not None and sample_size < total_orders),
+                    "distinct_products": len(te.columns_),
+                    "requested_min_support": min_support,
+                    "effective_min_support": effective_support,
+                    "requested_min_confidence": min_confidence,
+                    "effective_min_confidence": min_confidence,
+                    "threshold_adjusted": threshold_adjusted,
+                    "frequent_itemsets_found": 0,
+                    "association_rules_discovered": 0,
+                },
                 "baskets_analyzed": n_baskets,
                 "rules": [],
                 "top_bundles": [],
@@ -229,30 +258,39 @@ class MarketBasketEngine:
         # Add itemset length column
         frequent_itemsets["length"] = frequent_itemsets["itemsets"].apply(lambda x: len(x))
 
-        # 2. Generate association rules
+        # 2. Generate association rules strictly obeying requested min_confidence
+        effective_confidence = float(min_confidence)
         try:
             rules_df = association_rules(
                 frequent_itemsets,
                 metric="confidence",
-                min_threshold=min_confidence,
+                min_threshold=effective_confidence,
             )
         except Exception:
             rules_df = pd.DataFrame()
 
-        # If strict confidence yielded 0 rules, retry with 0.15 threshold
-        if rules_df.empty:
-            try:
-                rules_df = association_rules(
-                    frequent_itemsets,
-                    metric="confidence",
-                    min_threshold=0.15,
-                )
-            except Exception:
-                rules_df = pd.DataFrame()
+        # If zero rules and adaptive fallback explicitly enabled
+        if rules_df.empty and kwargs.get("allow_adaptive_fallback", False):
+            for c in [0.20, 0.15]:
+                try:
+                    rules_df = association_rules(
+                        frequent_itemsets,
+                        metric="confidence",
+                        min_threshold=c,
+                    )
+                    if not rules_df.empty:
+                        effective_confidence = c
+                        threshold_adjusted = True
+                        break
+                except Exception:
+                    continue
 
         # Filter by min_lift
         if not rules_df.empty and "lift" in rules_df.columns:
-            rules_df = rules_df[rules_df["lift"] >= min_lift]
+            rules_df = rules_df[
+                (rules_df["confidence"] >= effective_confidence) &
+                (rules_df["lift"] >= min_lift)
+            ]
             rules_df = rules_df.sort_values("lift", ascending=False)
 
         # 3. Format structured rules list
@@ -305,9 +343,13 @@ class MarketBasketEngine:
                 "algorithm": "Apriori",
                 "total_transactions_analyzed": n_baskets,
                 "total_orders_in_dataset": total_orders,
+                "sample_applied": (sample_size is not None and sample_size < total_orders),
                 "distinct_products": len(te.columns_),
+                "requested_min_support": min_support,
                 "effective_min_support": round(effective_support, 4),
-                "effective_min_confidence": round(min_confidence, 2),
+                "requested_min_confidence": min_confidence,
+                "effective_min_confidence": round(effective_confidence, 2),
+                "threshold_adjusted": threshold_adjusted,
                 "min_lift": min_lift,
                 "frequent_itemsets_found": len(frequent_itemsets),
                 "association_rules_discovered": len(rules_list),

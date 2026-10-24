@@ -47,7 +47,7 @@ def scan_datasets() -> List[DiscoveredDataset]:
                     discovered.append(
                         DiscoveredDataset(
                             name=file_path.name,
-                            relative_path=str(file_path.relative_to(settings.PROJECT_ROOT)),
+                            relative_path=str(file_path.resolve().relative_to(settings.PROJECT_ROOT.resolve())),
                             absolute_path=str(file_path.resolve()),
                             category=category,
                             format=meta["extension"],
@@ -437,3 +437,26 @@ async def universal_upload_and_clean(
         registered_in_catalog=True,
         is_active_for_olap=set_as_active,
     )
+
+
+@router.delete("/{dataset_id}")
+def delete_dataset_endpoint(dataset_id: str, delete_files: bool = Query(True)):
+    """
+    Removes a dataset from the registry and drops it from the dropdown.
+    Optionally deletes its associated raw and processed data files.
+    """
+    ds = registry.get_dataset(dataset_id)
+    if not ds:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+
+    success = registry.delete_dataset(dataset_id, delete_files=delete_files)
+    if not success:
+        raise HTTPException(status_code=500, detail=f"Failed to delete dataset '{dataset_id}'.")
+
+    return {
+        "status": "success",
+        "dataset_id": dataset_id,
+        "message": f"Dataset '{dataset_id}' was removed successfully.",
+        "active_dataset": registry.get_active_dataset(),
+    }
+

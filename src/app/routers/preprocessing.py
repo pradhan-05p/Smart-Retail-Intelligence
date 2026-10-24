@@ -435,3 +435,26 @@ def activate_dataset_for_olap(dataset_id: str):
         "active_dataset": activated,
     }
 
+
+@router.delete("/datasets/{dataset_id}")
+def delete_registered_dataset(dataset_id: str, delete_files: bool = Query(True)):
+    """
+    Removes a dataset from the registry and drops it from the dropdown.
+    Optionally deletes its associated raw and processed data files.
+    """
+    ds = registry.get_dataset(dataset_id)
+    if not ds:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+
+    success = registry.delete_dataset(dataset_id, delete_files=delete_files)
+    if not success:
+        raise HTTPException(status_code=500, detail=f"Failed to delete dataset '{dataset_id}'.")
+
+    return {
+        "status": "success",
+        "dataset_id": dataset_id,
+        "message": f"Dataset '{dataset_id}' was removed successfully.",
+        "active_dataset": registry.get_active_dataset(),
+    }
+
+

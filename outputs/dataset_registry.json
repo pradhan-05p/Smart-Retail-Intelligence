@@ -29,5 +29,31 @@
       "unique_customers": 5878,
       "total_revenue": 17374804.27
     }
+  },
+  "employees": {
+    "dataset_id": "employees",
+    "name": "employees.csv",
+    "created_at": "2026-10-24T21:58:03.232033",
+    "updated_at": "2026-10-24T21:58:03.232033",
+    "raw_path": "C:\\Users\\KIIT\\Desktop\\SmartRetailIntelligence\\data\\raw\\employees_employees.csv",
+    "cleaned_path": null,
+    "basket_path": null,
+    "format": ".csv",
+    "size_bytes": 111,
+    "can_be_analyzed": false,
+    "suitability_summary": {
+      "preprocessing_and_data_quality": "Supported",
+      "exploratory_data_analysis": "Supported with limitations",
+      "product_frequency_and_sales": "Not supported",
+      "customer_rfm_segmentation": "Not supported",
+      "repeat_purchase_prediction": "Not supported",
+      "market_basket_analysis_apriori": "Not supported",
+      "star_schema_warehousing": "Not supported",
+      "olap_multidimensional_analysis": "Not supported"
+    },
+    "cleaning_status": "rejected_unsuitable",
+    "olap_ready": false,
+    "is_active_for_olap": false,
+    "metrics": {}
   }
 }

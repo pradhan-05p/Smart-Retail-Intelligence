@@ -225,6 +225,12 @@ def test_api_upload_and_preprocess_any_csv(client: TestClient):
     assert data["unique_customers"] == 2  # CUST_99 and CUST_88
     assert data["total_revenue"] > 0
 
+    # Clean up uploaded dataset and restore benchmark as active
+    from src.preprocessing.dataset_registry import registry
+    registry.delete_dataset(data["dataset_id"], delete_files=True)
+    registry.set_active_dataset("online_retail_ii")
+
+
 
 def test_api_upload_unsuitable_csv_returns_clear_rejection(client: TestClient):
     """Verifies that uploading an arbitrary non-retail CSV is properly caught and rejected."""
@@ -302,4 +308,78 @@ def test_pipeline_cleans_pos_dataset_without_customer_id(pipeline, tmp_path):
     assert "city" in df_cleaned.columns
     assert "country" in df_cleaned.columns
     assert (df_cleaned["customer_id"] == "GUEST").all()
+
+
+def test_dataset_registry_delete(tmp_path):
+    """Verifies that delete_dataset removes dataset from registry and cleans up files."""
+    test_reg_file = tmp_path / "test_reg.json"
+    reg = DatasetRegistry(registry_file=test_reg_file)
+
+    dummy_raw = tmp_path / "dummy_raw.csv"
+    dummy_raw.write_text("a,b\n1,2", encoding="utf-8")
+    dummy_cleaned = tmp_path / "dummy_cleaned.csv"
+    dummy_cleaned.write_text("a,b\n1,2", encoding="utf-8")
+
+    reg.register_dataset(
+        dataset_id="test_remove_me",
+        name="test_remove_me.csv",
+        raw_path=str(dummy_raw),
+        cleaned_path=str(dummy_cleaned),
+        format=".csv",
+        size_bytes=len("a,b\n1,2"),
+        can_be_analyzed=True,
+        suitability_summary={"olap": "SUPPORTED"},
+        cleaning_status="cleaned",
+    )
+
+    assert reg.get_dataset("test_remove_me") is not None
+    assert dummy_cleaned.exists()
+
+    # Delete dataset with files
+    deleted = reg.delete_dataset("test_remove_me", delete_files=True)
+    assert deleted is True
+    assert reg.get_dataset("test_remove_me") is None
+    assert not dummy_cleaned.exists()
+
+    # Deleting non-existent returns False
+    assert reg.delete_dataset("non_existent_dataset") is False
+
+
+def test_api_delete_dataset(client: TestClient, tmp_path):
+    """Verifies DELETE /api/preprocessing/datasets/{dataset_id} endpoint."""
+    from src.preprocessing.dataset_registry import registry
+    
+    dummy_file = tmp_path / "api_test_del.csv"
+    dummy_file.write_text("Invoice,StockCode,Description,Quantity,Price\n101,A1,Item,1,10.0\n", encoding="utf-8")
+
+    registry.register_dataset(
+        dataset_id="dataset_to_delete",
+        name="api_test_del.csv",
+        raw_path=str(dummy_file),
+        cleaned_path=str(dummy_file),
+        format=".csv",
+        size_bytes=dummy_file.stat().st_size,
+        can_be_analyzed=True,
+        suitability_summary={"olap": "SUPPORTED"},
+        cleaning_status="cleaned",
+    )
+
+    # Delete via API
+    resp = client.delete("/api/preprocessing/datasets/dataset_to_delete")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "success"
+    assert data["dataset_id"] == "dataset_to_delete"
+
+    # Attempting to delete again returns 404
+    resp_404 = client.delete("/api/preprocessing/datasets/dataset_to_delete")
+    assert resp_404.status_code == 404
+
+    # Also test /api/datasets/{dataset_id} 404
+    resp_ds_404 = client.delete("/api/datasets/dataset_to_delete")
+    assert resp_ds_404.status_code == 404
+
+    registry.set_active_dataset("online_retail_ii")
+
+
 

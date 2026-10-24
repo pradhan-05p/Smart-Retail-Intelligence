@@ -213,11 +213,13 @@ class RepeatPurchaseML:
             stratify=y if can_stratify else None,
         )
 
-        # 1. Baseline Model (Majority class)
-        baseline = DummyClassifier(strategy="most_frequent")
+        # 1. Baseline Model (Prior probability / majority class)
+        baseline = DummyClassifier(strategy="prior")
         baseline.fit(X_train, y_train)
         y_pred_base = baseline.predict(X_test)
         base_acc = round(float(accuracy_score(y_test, y_pred_base)), 4)
+        base_prob = baseline.predict_proba(X_test)[:, 1] if len(np.unique(y_train)) > 1 else y_pred_base
+        base_auc = round(float(roc_auc_score(y_test, base_prob)), 4) if len(np.unique(y_test)) > 1 else 0.5000
 
         # 2. Model 1: Logistic Regression with StandardScaler
         scaler = StandardScaler()
@@ -280,9 +282,12 @@ class RepeatPurchaseML:
             },
         }
 
-        # Random Forest Gini feature importances
+        # Random Forest Gini feature importances - strictly normalized
         rf_importances = []
-        for feat_name, imp in zip(X.columns, rf.feature_importances_):
+        raw_importances = rf.feature_importances_
+        sum_imp = float(raw_importances.sum())
+        norm_importances = raw_importances / sum_imp if sum_imp > 0 else raw_importances
+        for feat_name, imp in zip(X.columns, norm_importances):
             rf_importances.append({
                 "feature": feat_name,
                 "importance": round(float(imp), 4),
@@ -298,8 +303,8 @@ class RepeatPurchaseML:
                 "precision": 0.0,
                 "recall": 0.0,
                 "f1_score": 0.0,
-                "roc_auc": 0.5,
-                "note": "Represents dumb majority guess without machine learning features.",
+                "roc_auc": base_auc,
+                "note": "Represents non-learning prior probability baseline without feature conditioning.",
             },
             {
                 "model": "Logistic Regression (Balanced)",
@@ -327,14 +332,18 @@ class RepeatPurchaseML:
             "is_supported": True,
             "status": "SUCCESS",
             "window_metadata": window_meta,
+            "selection_criterion": "ROC-AUC (area under receiver operating characteristic curve, selected for robust discrimination under class imbalance)",
             "train_test_split": {
                 "train_samples": len(X_train),
                 "test_samples": len(X_test),
                 "test_repurchase_rate_pct": round((y_test.sum() / len(y_test)) * 100, 2),
+                "target_window": f"Forward {prediction_window_days}-day repurchase strictly after {window_meta['cutoff_date']}",
+                "evaluation_method": "Stratified out-of-sample holdout test split (80/20)",
+                "leakage_guard": "Strict observation window eliminates future information from predictive features.",
             },
             "best_performing_model": best_model,
             "models": {
-                "baseline": {"accuracy": base_acc},
+                "baseline": {"accuracy": base_acc, "roc_auc": base_auc},
                 "logistic_regression": lr_metrics,
                 "random_forest": rf_metrics,
             },

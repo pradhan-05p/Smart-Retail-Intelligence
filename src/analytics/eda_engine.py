@@ -66,8 +66,12 @@ class EDAEngine:
             else:
                 unique_customers = int(valid_cust.nunique())
 
-        # Unique products
-        unique_products = int(self.df[prod_col].nunique(dropna=True)) if prod_col and prod_col in self.df.columns else 0
+        # Unique products / SKUs
+        sku_col = self.mappings.get("product_col")
+        desc_col = self.mappings.get("description_col")
+        distinct_skus = int(self.df[sku_col].nunique(dropna=True)) if sku_col and sku_col in self.df.columns else 0
+        distinct_descriptions = int(self.df[desc_col].nunique(dropna=True)) if desc_col and desc_col in self.df.columns else distinct_skus
+        unique_products = distinct_skus if distinct_skus > 0 else distinct_descriptions
 
         # Average Order Value (AOV)
         aov = round(total_rev / max(unique_orders, 1), 2)
@@ -93,6 +97,8 @@ class EDAEngine:
             "total_units_sold": total_qty,
             "total_transactions": unique_orders,
             "total_unique_products": unique_products,
+            "distinct_skus": distinct_skus,
+            "distinct_descriptions": distinct_descriptions,
             "has_customer_tracking": has_customers,
             "total_unique_customers": unique_customers if has_customers else "POS guest checkout (untracked)",
             "average_order_value": aov,
@@ -187,7 +193,8 @@ class EDAEngine:
 
     def get_top_products_and_categories(self, top_n: int = 10) -> Dict[str, Any]:
         """Calculates top products by revenue and volume, plus category breakdown."""
-        prod_col = self.mappings.get("product_col")
+        display_col = self.mappings.get("description_col") or self.mappings.get("product_col")
+        prod_col = display_col
         rev_col = self.mappings.get("revenue_col")
         qty_col = self.mappings.get("quantity_col")
         cat_col = self.mappings.get("category_col")

@@ -2,5 +2,14 @@
 
 from src.app.routers.datasets import router as datasets_router
 from src.app.routers.preprocessing import router as preprocessing_router
+from src.app.routers.analytics import router as analytics_router
+from src.app.routers.warehouse import router as warehouse_router
+from src.app.routers.olap import router as olap_router
 
-__all__ = ["datasets_router", "preprocessing_router"]
+__all__ = [
+    "datasets_router",
+    "preprocessing_router",
+    "analytics_router",
+    "warehouse_router",
+    "olap_router",
+]

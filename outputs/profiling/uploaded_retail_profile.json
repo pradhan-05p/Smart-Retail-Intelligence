@@ -1,0 +1,1156 @@
+{
+  "metadata": {
+    "generated_at": "2026-10-24T21:57:55.244877",
+    "file_info": {
+      "filename": "uploaded_retail.csv",
+      "file_path": null,
+      "extension": ".csv",
+      "size_bytes": 551,
+      "size_formatted": "551.00 B",
+      "is_excel": false,
+      "sheet_names": [],
+      "encoding": "utf-8",
+      "total_rows": 6,
+      "total_columns": 8,
+      "column_names": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "is_sampled": false
+    },
+    "profiler_version": "1.0.0"
+  },
+  "schema_mapping": {
+    "mapped_columns": {
+      "stock_code": "StockCode",
+      "description": "Description",
+      "quantity": "Quantity",
+      "invoice_date": "InvoiceDate",
+      "customer_id": "Customer ID",
+      "country": "Country",
+      "invoice_no": "Invoice",
+      "unit_price": "Price"
+    },
+    "reverse_mapping": {
+      "StockCode": "stock_code",
+      "Description": "description",
+      "Quantity": "quantity",
+      "InvoiceDate": "invoice_date",
+      "Customer ID": "customer_id",
+      "Country": "country",
+      "Invoice": "invoice_no",
+      "Price": "unit_price"
+    },
+    "missing_required": [],
+    "missing_extended": [
+      "total_revenue",
+      "year",
+      "month",
+      "month_name",
+      "quarter",
+      "day",
+      "day_of_week",
+      "hour",
+      "year_month",
+      "category",
+      "city"
+    ],
+    "unmapped_columns": [],
+    "mapping_confidence": {
+      "stock_code": 1.0,
+      "description": 1.0,
+      "quantity": 1.0,
+      "invoice_date": 1.0,
+      "customer_id": 1.0,
+      "country": 1.0,
+      "invoice_no": 0.95,
+      "unit_price": 0.95
+    },
+    "is_canonical": true
+  },
+  "inferred_roles": {
+    "Invoice": {
+      "suggested_role": "transaction_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 3,
+      "missing_pct": 0.0
+    },
+    "StockCode": {
+      "suggested_role": "product_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches product SKU, item, or catalog identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 5,
+      "missing_pct": 0.0
+    },
+    "Description": {
+      "suggested_role": "product_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches product SKU, item, or catalog identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 5,
+      "missing_pct": 0.0
+    },
+    "Quantity": {
+      "suggested_role": "quantity_measure",
+      "confidence": 0.9,
+      "reasoning": "Numeric measure representing item or physical counts.",
+      "data_type": "int64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 6,
+      "missing_pct": 0.0
+    },
+    "InvoiceDate": {
+      "suggested_role": "timestamp",
+      "confidence": 0.92,
+      "reasoning": "Temporal format detected (date/time/timestamp).",
+      "data_type": "datetime",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 4,
+      "missing_pct": 0.0
+    },
+    "Price": {
+      "suggested_role": "monetary_measure",
+      "confidence": 0.9,
+      "reasoning": "Numeric values with monetary or financial header keywords.",
+      "data_type": "float64",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 5,
+      "missing_pct": 0.0
+    },
+    "Customer ID": {
+      "suggested_role": "customer_identifier",
+      "confidence": 0.95,
+      "reasoning": "Header matches customer account identifier.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 2,
+      "missing_pct": 16.67
+    },
+    "Country": {
+      "suggested_role": "geographic_dimension",
+      "confidence": 0.88,
+      "reasoning": "Header and categorical values indicate geographic location.",
+      "data_type": "object",
+      "is_constant": false,
+      "is_high_cardinality": false,
+      "unique_count": 2,
+      "missing_pct": 0.0
+    }
+  },
+  "column_profiles": {
+    "Invoice": {
+      "source_column": "Invoice",
+      "canonical_mapped_field": "invoice_no",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 3,
+      "sample_values": [
+        "536365",
+        "536365",
+        "C536366"
+      ]
+    },
+    "StockCode": {
+      "source_column": "StockCode",
+      "canonical_mapped_field": "stock_code",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 5,
+      "sample_values": [
+        "85123A",
+        "71053",
+        "85123A"
+      ]
+    },
+    "Description": {
+      "source_column": "Description",
+      "canonical_mapped_field": "description",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 5,
+      "sample_values": [
+        "WHITE HANGING HEART",
+        "WHITE METAL LANTERN",
+        "WHITE HANGING HEART"
+      ]
+    },
+    "Quantity": {
+      "source_column": "Quantity",
+      "canonical_mapped_field": "quantity",
+      "dtype": "int64",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 6,
+      "sample_values": [
+        "6",
+        "-2",
+        "-1"
+      ],
+      "numeric_stats": {
+        "min": -2.0,
+        "max": 10.0,
+        "mean": 2.3333,
+        "median": 0.5,
+        "std": 4.6762,
+        "q1": -0.75,
+        "q3": 4.75,
+        "iqr": 5.5,
+        "non_positive_count": 3
+      }
+    },
+    "InvoiceDate": {
+      "source_column": "InvoiceDate",
+      "canonical_mapped_field": "invoice_date",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 4,
+      "sample_values": [
+        "2010-12-01 08:26:00",
+        "2010-12-01 08:26:00",
+        "2010-12-01 08:28:00"
+      ]
+    },
+    "Price": {
+      "source_column": "Price",
+      "canonical_mapped_field": "unit_price",
+      "dtype": "float64",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 5,
+      "sample_values": [
+        "2.55",
+        "3.39",
+        "2.55"
+      ],
+      "numeric_stats": {
+        "min": -5.0,
+        "max": 18.0,
+        "mean": 3.8633,
+        "median": 2.55,
+        "std": 7.5737,
+        "q1": 1.905,
+        "q3": 3.18,
+        "iqr": 1.275,
+        "non_positive_count": 1
+      }
+    },
+    "Customer ID": {
+      "source_column": "Customer ID",
+      "canonical_mapped_field": "customer_id",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 1,
+      "missing_pct": 16.6667,
+      "unique_count": 2,
+      "sample_values": [
+        "17850",
+        "17850",
+        "17850"
+      ]
+    },
+    "Country": {
+      "source_column": "Country",
+      "canonical_mapped_field": "country",
+      "dtype": "object",
+      "total_count": 6,
+      "missing_count": 0,
+      "missing_pct": 0.0,
+      "unique_count": 2,
+      "sample_values": [
+        "United Kingdom",
+        "United Kingdom",
+        "United Kingdom"
+      ]
+    }
+  },
+  "quality_metrics": {
+    "total_rows": 6,
+    "total_columns": 8,
+    "exact_duplicate_rows": 0,
+    "exact_duplicate_pct": 0.0,
+    "missing_customer_id_count": 1,
+    "missing_customer_id_pct": 16.6667,
+    "unique_customers": 2,
+    "unique_invoices": 3,
+    "cancellation_rows": 1,
+    "cancellation_pct": 16.6667,
+    "cancellation_unique_invoices": 1,
+    "multi_item_invoices": 2,
+    "single_item_invoices": 1,
+    "multi_item_invoice_pct": 66.6667,
+    "avg_distinct_items_per_invoice": 2.0,
+    "unique_stock_codes": 5,
+    "service_code_rows": 1,
+    "service_code_pct": 16.6667,
+    "unique_descriptions": 5,
+    "missing_description_count": 0,
+    "missing_description_pct": 0.0,
+    "unique_countries": 2,
+    "top_country": "United Kingdom",
+    "invalid_numeric_quantity": 0,
+    "non_positive_quantity_count": 3,
+    "non_positive_quantity_pct": 50.0,
+    "quantity_min": -2.0,
+    "quantity_max": 10.0,
+    "quantity_mean": 2.33,
+    "quantity_median": 0.5,
+    "total_quantity_sum": 14.0,
+    "invalid_numeric_unit_price": 0,
+    "non_positive_unit_price_count": 1,
+    "non_positive_unit_price_pct": 16.6667,
+    "unit_price_min": -5.0,
+    "unit_price_max": 18.0,
+    "unit_price_mean": 3.8633,
+    "unit_price_median": 2.55,
+    "calculated_gross_revenue": 40.87,
+    "revenue_mismatch_count": 0,
+    "revenue_mismatch_pct": 0.0,
+    "invalid_dates_count": 1,
+    "min_date": "2010-12-01T08:26:00",
+    "max_date": "2010-12-01T08:34:00",
+    "date_span_days": 0,
+    "date_span_months": 0.0
+  },
+  "suitability_assessments": {
+    "preprocessing_and_data_quality": {
+      "status": "Supported",
+      "summary": "Fully supported: Dataset contains complete canonical retail identifiers, timestamps, and measures for standard 11-step cleaning.",
+      "columns_used": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "High proportion of missing customer IDs (16.67%)."
+      ],
+      "remedy_recommendations": [
+        "Identified 1 cancellation rows (e.g. invoice starting with 'C'). Cleaning can exclude them to prevent net revenue distortion."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "High proportion of missing customer IDs (16.67%)."
+      ],
+      "recommendations": [
+        "Identified 1 cancellation rows (e.g. invoice starting with 'C'). Cleaning can exclude them to prevent net revenue distortion."
+      ]
+    },
+    "exploratory_data_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns.",
+      "columns_used": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ]
+    },
+    "product_frequency_and_sales": {
+      "status": "Supported",
+      "summary": "Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'StockCode'.",
+      "columns_used": [
+        "StockCode",
+        "Price",
+        "Quantity"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ],
+      "prerequisites_met": [
+        "StockCode",
+        "Price",
+        "Quantity"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ]
+    },
+    "customer_rfm_segmentation": {
+      "status": "Supported",
+      "summary": "Supported: Full RFM segmentation possible across unique customers.",
+      "columns_used": [
+        "Customer ID",
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ],
+      "prerequisites_met": [
+        "Customer ID",
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ]
+    },
+    "repeat_purchase_prediction": {
+      "status": "Not supported",
+      "summary": "Not supported: Date span is only 0 days. Minimum 60-90 days required to construct a 30-day forward prediction window without temporal leakage.",
+      "columns_used": [
+        "Customer ID",
+        "InvoiceDate"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "remedy_recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ],
+      "prerequisites_met": [
+        "Customer ID",
+        "InvoiceDate"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ]
+    },
+    "market_basket_analysis_apriori": {
+      "status": "Supported",
+      "summary": "Supported: 66.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift).",
+      "columns_used": [
+        "Invoice",
+        "StockCode"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ]
+    },
+    "star_schema_warehousing": {
+      "status": "Supported",
+      "summary": "Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales).",
+      "columns_used": [
+        "InvoiceDate",
+        "StockCode",
+        "Customer ID",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ],
+      "prerequisites_met": [
+        "InvoiceDate",
+        "StockCode",
+        "Customer ID",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ]
+    },
+    "olap_multidimensional_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography.",
+      "columns_used": [
+        "InvoiceDate",
+        "StockCode",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ],
+      "prerequisites_met": [
+        "InvoiceDate",
+        "StockCode",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ]
+    }
+  },
+  "feasibility_report": {
+    "descriptive_statistics_eda": {
+      "status": "Supported",
+      "summary": "Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns.",
+      "columns_used": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Compute 5-number summaries, frequency histograms, and correlation matrices across valid numeric features."
+      ]
+    },
+    "correlation_analysis": {
+      "status": "Supported",
+      "summary": "Supported: 2 continuous numeric features available (Quantity, Price) for pairwise Pearson and Spearman correlation analysis.",
+      "columns_used": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Non-linear relationships or extreme outliers may distort Pearson r coefficients"
+      ],
+      "remedy_recommendations": [
+        "Standardize continuous variables and examine Spearman rank correlation for skewed distributions."
+      ],
+      "prerequisites_met": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Non-linear relationships or extreme outliers may distort Pearson r coefficients"
+      ],
+      "recommendations": [
+        "Standardize continuous variables and examine Spearman rank correlation for skewed distributions."
+      ]
+    },
+    "time_series_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Time-series analysis feasible along 'InvoiceDate' with measures (Quantity, Price).",
+      "columns_used": [
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Irregular timestamp intervals or missing date gaps may require resampling"
+      ],
+      "remedy_recommendations": [
+        "Resample time series to uniform daily or monthly frequencies."
+      ],
+      "prerequisites_met": [
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Irregular timestamp intervals or missing date gaps may require resampling"
+      ],
+      "recommendations": [
+        "Resample time series to uniform daily or monthly frequencies."
+      ]
+    },
+    "product_sales_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'StockCode'.",
+      "columns_used": [
+        "StockCode",
+        "Price",
+        "Quantity"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ],
+      "prerequisites_met": [
+        "StockCode",
+        "Price",
+        "Quantity"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Include product SKU/name along with purchase quantity to analyze sales velocity."
+      ]
+    },
+    "customer_rfm_segmentation": {
+      "status": "Supported",
+      "summary": "Supported: Full RFM segmentation possible across unique customers.",
+      "columns_used": [
+        "Customer ID",
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ],
+      "prerequisites_met": [
+        "Customer ID",
+        "InvoiceDate",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Ensure customer account IDs, timestamps, and line totals are captured at checkout."
+      ]
+    },
+    "kmeans_clustering": {
+      "status": "Supported with limitations",
+      "summary": "Supported with limitations: Only 6 rows in dataset. K-Means clustering typically requires >= 20 observations for stable centroids.",
+      "columns_used": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "K-Means is sensitive to feature scaling and extreme outliers"
+      ],
+      "remedy_recommendations": [
+        "Apply StandardScaler or RobustScaler, and use Elbow / Silhouette analysis to select optimal k."
+      ],
+      "prerequisites_met": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "K-Means is sensitive to feature scaling and extreme outliers"
+      ],
+      "recommendations": [
+        "Apply StandardScaler or RobustScaler, and use Elbow / Silhouette analysis to select optimal k."
+      ]
+    },
+    "repeat_purchase_prediction": {
+      "status": "Not supported",
+      "summary": "Not supported: Date span is only 0 days. Minimum 60-90 days required to construct a 30-day forward prediction window without temporal leakage.",
+      "columns_used": [
+        "Customer ID",
+        "InvoiceDate"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "remedy_recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ],
+      "prerequisites_met": [
+        "Customer ID",
+        "InvoiceDate"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+      ],
+      "recommendations": [
+        "Collect at least 6 months of customer transaction history."
+      ]
+    },
+    "market_basket_apriori": {
+      "status": "Supported",
+      "summary": "Supported: 66.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift).",
+      "columns_used": [
+        "Invoice",
+        "StockCode"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Filter non-product service charges (postage, bank fees) before generating rules."
+      ]
+    },
+    "classification": {
+      "status": "Not supported",
+      "summary": "Not supported: No discrete categorical or binary target variable found, or sample size < 15.",
+      "columns_used": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_required": [
+        "Categorical target column (2+ classes)"
+      ],
+      "data_quality_issues": [
+        "Severe class imbalance may require stratified sampling or SMOTE"
+      ],
+      "remedy_recommendations": [
+        "Designate the target column and ensure at least 10 instances per class."
+      ],
+      "prerequisites_met": [
+        "Invoice",
+        "StockCode",
+        "Description",
+        "Quantity",
+        "InvoiceDate",
+        "Price",
+        "Customer ID",
+        "Country"
+      ],
+      "missing_prerequisites": [
+        "Categorical target column (2+ classes)"
+      ],
+      "warnings_and_leakage_risks": [
+        "Severe class imbalance may require stratified sampling or SMOTE"
+      ],
+      "recommendations": [
+        "Designate the target column and ensure at least 10 instances per class."
+      ]
+    },
+    "regression": {
+      "status": "Not supported",
+      "summary": "Not supported: Supervised regression requires at least 1 numeric target and 1 predictor with >= 10 rows. Found 2 numeric columns, 6 rows.",
+      "columns_used": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [
+        "At least 2 numeric variables",
+        "Minimum 10 rows"
+      ],
+      "data_quality_issues": [
+        "Multicollinearity among predictors may inflate variance of regression coefficients"
+      ],
+      "remedy_recommendations": [
+        "Designate target variable and evaluate VIF (Variance Inflation Factor) across predictors."
+      ],
+      "prerequisites_met": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [
+        "At least 2 numeric variables",
+        "Minimum 10 rows"
+      ],
+      "warnings_and_leakage_risks": [
+        "Multicollinearity among predictors may inflate variance of regression coefficients"
+      ],
+      "recommendations": [
+        "Designate target variable and evaluate VIF (Variance Inflation Factor) across predictors."
+      ]
+    },
+    "clustering": {
+      "status": "Supported with limitations",
+      "summary": "Supported with limitations: Only 6 rows. Sample size is too small for distinct cluster partition validation.",
+      "columns_used": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [
+        "Curse of dimensionality if number of features exceeds observation count"
+      ],
+      "remedy_recommendations": [
+        "Apply PCA dimensionality reduction if feature count > 10."
+      ],
+      "prerequisites_met": [
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [
+        "Curse of dimensionality if number of features exceeds observation count"
+      ],
+      "recommendations": [
+        "Apply PCA dimensionality reduction if feature count > 10."
+      ]
+    },
+    "star_schema_warehousing": {
+      "status": "Supported",
+      "summary": "Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales).",
+      "columns_used": [
+        "InvoiceDate",
+        "StockCode",
+        "Customer ID",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ],
+      "prerequisites_met": [
+        "InvoiceDate",
+        "StockCode",
+        "Customer ID",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Assign surrogate integer primary keys to dimension tables."
+      ]
+    },
+    "olap_multidimensional_analysis": {
+      "status": "Supported",
+      "summary": "Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography.",
+      "columns_used": [
+        "InvoiceDate",
+        "StockCode",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_required": [],
+      "data_quality_issues": [],
+      "remedy_recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ],
+      "prerequisites_met": [
+        "InvoiceDate",
+        "StockCode",
+        "Country",
+        "Quantity",
+        "Price"
+      ],
+      "missing_prerequisites": [],
+      "warnings_and_leakage_risks": [],
+      "recommendations": [
+        "Extract calendar hierarchy (year, quarter, month, day) from invoice_date."
+      ]
+    }
+  },
+  "data_preview": {
+    "row_count": 6,
+    "column_count": 8,
+    "column_names": [
+      "Invoice",
+      "StockCode",
+      "Description",
+      "Quantity",
+      "InvoiceDate",
+      "Price",
+      "Customer ID",
+      "Country"
+    ],
+    "inferred_data_types": {
+      "Invoice": "object",
+      "StockCode": "object",
+      "Description": "object",
+      "Quantity": "int64",
+      "InvoiceDate": "object",
+      "Price": "float64",
+      "Customer ID": "object",
+      "Country": "object"
+    },
+    "inferred_roles": {
+      "Invoice": {
+        "suggested_role": "transaction_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header and cardinality pattern match retail/order transaction identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 3,
+        "missing_pct": 0.0
+      },
+      "StockCode": {
+        "suggested_role": "product_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches product SKU, item, or catalog identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 5,
+        "missing_pct": 0.0
+      },
+      "Description": {
+        "suggested_role": "product_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches product SKU, item, or catalog identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 5,
+        "missing_pct": 0.0
+      },
+      "Quantity": {
+        "suggested_role": "quantity_measure",
+        "confidence": 0.9,
+        "reasoning": "Numeric measure representing item or physical counts.",
+        "data_type": "int64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 6,
+        "missing_pct": 0.0
+      },
+      "InvoiceDate": {
+        "suggested_role": "timestamp",
+        "confidence": 0.92,
+        "reasoning": "Temporal format detected (date/time/timestamp).",
+        "data_type": "datetime",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 4,
+        "missing_pct": 0.0
+      },
+      "Price": {
+        "suggested_role": "monetary_measure",
+        "confidence": 0.9,
+        "reasoning": "Numeric values with monetary or financial header keywords.",
+        "data_type": "float64",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 5,
+        "missing_pct": 0.0
+      },
+      "Customer ID": {
+        "suggested_role": "customer_identifier",
+        "confidence": 0.95,
+        "reasoning": "Header matches customer account identifier.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 2,
+        "missing_pct": 16.67
+      },
+      "Country": {
+        "suggested_role": "geographic_dimension",
+        "confidence": 0.88,
+        "reasoning": "Header and categorical values indicate geographic location.",
+        "data_type": "object",
+        "is_constant": false,
+        "is_high_cardinality": false,
+        "unique_count": 2,
+        "missing_pct": 0.0
+      }
+    },
+    "sample_records": [
+      {
+        "Invoice": "536365",
+        "StockCode": "85123A",
+        "Description": "WHITE HANGING HEART",
+        "Quantity": 6,
+        "InvoiceDate": "2010-12-01 08:26:00",
+        "Price": 2.55,
+        "Customer ID": "17850",
+        "Country": "United Kingdom"
+      },
+      {
+        "Invoice": "536365",
+        "StockCode": "71053",
+        "Description": "WHITE METAL LANTERN",
+        "Quantity": -2,
+        "InvoiceDate": "2010-12-01 08:26:00",
+        "Price": 3.39,
+        "Customer ID": "17850",
+        "Country": "United Kingdom"
+      },
+      {
+        "Invoice": "C536366",
+        "StockCode": "85123A",
+        "Description": "WHITE HANGING HEART",
+        "Quantity": -1,
+        "InvoiceDate": "2010-12-01 08:28:00",
+        "Price": 2.55,
+        "Customer ID": "17850",
+        "Country": "United Kingdom"
+      },
+      {
+        "Invoice": "536367",
+        "StockCode": "84879",
+        "Description": "ASSORTED COLOUR BIRD",
+        "Quantity": 10,
+        "InvoiceDate": "2010-12-01 08:34:00",
+        "Price": 1.69,
+        "Customer ID": null,
+        "Country": "France"
+      },
+      {
+        "Invoice": "536367",
+        "StockCode": "22745",
+        "Description": "POPPY'S PLAYHOUSE BEDROOM",
+        "Quantity": 0,
+        "InvoiceDate": "2010-12-01 08:34:00",
+        "Price": -5.0,
+        "Customer ID": "13047",
+        "Country": "France"
+      }
+    ]
+  },
+  "sample_records": [
+    {
+      "Invoice": "536365",
+      "StockCode": "85123A",
+      "Description": "WHITE HANGING HEART",
+      "Quantity": 6,
+      "InvoiceDate": "2010-12-01 08:26:00",
+      "Price": 2.55,
+      "Customer ID": "17850",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "536365",
+      "StockCode": "71053",
+      "Description": "WHITE METAL LANTERN",
+      "Quantity": -2,
+      "InvoiceDate": "2010-12-01 08:26:00",
+      "Price": 3.39,
+      "Customer ID": "17850",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "C536366",
+      "StockCode": "85123A",
+      "Description": "WHITE HANGING HEART",
+      "Quantity": -1,
+      "InvoiceDate": "2010-12-01 08:28:00",
+      "Price": 2.55,
+      "Customer ID": "17850",
+      "Country": "United Kingdom"
+    },
+    {
+      "Invoice": "536367",
+      "StockCode": "84879",
+      "Description": "ASSORTED COLOUR BIRD",
+      "Quantity": 10,
+      "InvoiceDate": "2010-12-01 08:34:00",
+      "Price": 1.69,
+      "Customer ID": null,
+      "Country": "France"
+    },
+    {
+      "Invoice": "536367",
+      "StockCode": "22745",
+      "Description": "POPPY'S PLAYHOUSE BEDROOM",
+      "Quantity": 0,
+      "InvoiceDate": "2010-12-01 08:34:00",
+      "Price": -5.0,
+      "Customer ID": "13047",
+      "Country": "France"
+    }
+  ],
+  "readable_summary": "# Retail Dataset Profiling & Analytical Suitability Assessment\n\n**File:** `uploaded_retail.csv` (551.00 B)  \n**Total Records Profiled:** 6 rows | **Total Columns:** 8  \n**Excel Sheets:** N/A (CSV)  \n\n---\n\n## 1. Canonical Schema Mapping\n\n| Canonical Field | Source Column | Status | Confidence |\n| :--- | :--- | :--- | :--- |\n| `invoice_no` | `Invoice` | \u2705 Mapped | 95% |\n| `stock_code` | `StockCode` | \u2705 Mapped | 100% |\n| `description` | `Description` | \u2705 Mapped | 100% |\n| `quantity` | `Quantity` | \u2705 Mapped | 100% |\n| `invoice_date` | `InvoiceDate` | \u2705 Mapped | 100% |\n| `unit_price` | `Price` | \u2705 Mapped | 95% |\n| `customer_id` | `Customer ID` | \u2705 Mapped | 100% |\n| `country` | `Country` | \u2705 Mapped | 100% |\n\n**Unmapped Source Columns:** None  \n\n---\n\n## 2. Data Quality & Distribution Metrics\n\n- **Unique Invoices:** 3 (Multi-item baskets: 66.7%)\n- **Unique Customers:** 2 (Missing Customer IDs: 1 / 16.67%)\n- **Unique Products / SKUs:** 5 (Service / postage items: 1)\n- **Cancellations ('C' prefix):** 1 rows (16.67%)\n- **Non-Positive Quantities:** 3 rows (50.00%)\n- **Non-Positive Unit Prices:** 1 rows (16.67%)\n- **Exact Duplicate Rows:** 0 rows (0.00%)\n- **Date Range:** 2010-12-01T08:26:00 to 2010-12-01T08:34:00 (0 days / 0.0 months)\n\n---\n\n## 3. Analytical Workload Suitability Assessments\n\n| Analytical Workload | Status | Assessment Summary |\n| :--- | :--- | :--- |\n| **Preprocessing And Data Quality** | Supported | Fully supported: Dataset contains complete canonical retail identifiers, timestamps, and measures for standard 11-step cleaning. |\n| **Exploratory Data Analysis** | Supported | Supported: Can compute distributions, missingness patterns, descriptive statistics, and univariate/bivariate breakdowns. |\n| **Product Frequency And Sales** | Supported | Supported: Can evaluate top products by revenue, unit volume, and transaction frequency using 'StockCode'. |\n| **Customer Rfm Segmentation** | Supported | Supported: Full RFM segmentation possible across unique customers. |\n| **Repeat Purchase Prediction** | Not supported | Not supported: Date span is only 0 days. Minimum 60-90 days required to construct a 30-day forward prediction window without temporal leakage. |\n| **Market Basket Analysis Apriori** | Supported | Supported: 66.7% of transactions contain multiple items. Suitable for frequent itemset mining and association rules (Support, Confidence, Lift). |\n| **Star Schema Warehousing** | Supported | Supported: Full star-schema warehouse can be implemented (dim_date, dim_product, dim_customer, dim_geography, and fact_sales). |\n| **Olap Multidimensional Analysis** | Supported | Supported: Multi-dimensional roll-up, drill-down, slice, dice, and pivot operations supported across Date, Product, Customer, and Geography. |\n\n### Key Analytical Risks & Leakage Guardrails\n\n- **Preprocessing And Data Quality:**\n  - \u26a0\ufe0f High proportion of missing customer IDs (16.67%).\n- **Repeat Purchase Prediction:**\n  - \u26a0\ufe0f LEAKAGE RISK: Look-ahead temporal data leakage if features incorporate future transaction observations."
+}

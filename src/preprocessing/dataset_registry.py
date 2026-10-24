@@ -56,7 +56,7 @@ class DatasetRegistry:
             except Exception:
                 data = {}
 
-        if not data and settings.CLEANED_DATA_FILE.exists():
+        if not self.registry_file.exists() and settings.CLEANED_DATA_FILE.exists():
             raw_path = settings.DATA_RAW_DIR / "online_retail_II.xlsx"
             data["online_retail_ii"] = {
                 "dataset_id": "online_retail_ii",
@@ -81,6 +81,50 @@ class DatasetRegistry:
                 },
             }
         return data
+
+    def delete_dataset(self, dataset_id: str, delete_files: bool = True) -> bool:
+        """
+        Removes a dataset from the registry and optionally deletes its raw and processed files.
+        If the deleted dataset was active, falls back to another available dataset.
+        """
+        self.registry = self._load()
+        if dataset_id not in self.registry:
+            return False
+
+        entry = self.registry.pop(dataset_id)
+        was_active = entry.get("is_active_for_olap", False)
+
+        if delete_files:
+            for key in ["cleaned_path", "basket_path", "raw_path"]:
+                path_str = entry.get(key)
+                if not path_str:
+                    continue
+                p = Path(path_str)
+                if not p.is_absolute():
+                    p = settings.PROJECT_ROOT / p
+
+                benchmark_raw = (settings.DATA_RAW_DIR / "online_retail_II.xlsx").resolve()
+                benchmark_cleaned = settings.CLEANED_DATA_FILE.resolve()
+
+                try:
+                    p_resolved = p.resolve()
+                    if p.exists() and p_resolved != benchmark_raw and p_resolved != benchmark_cleaned:
+                        p.unlink()
+                except Exception:
+                    pass
+
+        if was_active:
+            valid_remaining = [
+                d for d in self.registry.values()
+                if self._file_exists(d.get("cleaned_path")) or self._file_exists(d.get("raw_path"))
+            ]
+            if valid_remaining:
+                fallback_id = "online_retail_ii" if "online_retail_ii" in self.registry else valid_remaining[0]["dataset_id"]
+                for k, d in self.registry.items():
+                    d["is_active_for_olap"] = (k == fallback_id)
+
+        self._save()
+        return True
 
 
     def _save(self):
