@@ -200,29 +200,35 @@ def test_repeat_purchase_ml_temporal_split_and_training(longitudinal_customer_df
     assert "academic_interpretation" in eval_result
 
 
-def test_api_analytics_endpoints_rfm_and_repeat_purchase():
-    """Tests RFM and Repeat Purchase API endpoints on active dataset."""
-    # RFM Run POST
+def test_api_analytics_endpoints_rfm_and_repeat_purchase(retail_dataset):
+    """RFM and repeat-purchase endpoints run on an explicitly selected, loaded dataset."""
     rfm_res = client.post(
         f"{settings.API_V1_STR}/analytics/rfm/run",
-        json={"k": 4, "random_state": 42},
+        json={"dataset_id": retail_dataset, "k": 4, "random_state": 42},
     )
-    assert rfm_res.status_code == 200
-    rfm_data = rfm_res.json()
-    assert "data" in rfm_data
-    if rfm_data["data"]["is_supported"]:
-        assert rfm_data["data"]["status"] == "SUCCESS"
-        assert len(rfm_data["data"]["segments"]) == 4
+    assert rfm_res.status_code == 200, rfm_res.text
+    rfm_body = rfm_res.json()
+    assert rfm_body["dataset_id"] == retail_dataset
+    assert rfm_body["data"]["is_supported"] is True
+    assert rfm_body["data"]["status"] == "SUCCESS"
+    assert len(rfm_body["data"]["segments"]) == 4
+    # 60 synthetic customers; lines without a customer id belong to no customer and are not clustered
+    assert rfm_body["data"]["model_metadata"]["total_customers_clustered"] == 60
 
-    # RFM Segments GET
-    seg_res = client.get(f"{settings.API_V1_STR}/analytics/rfm/segments?k=4")
+    seg_res = client.get(f"{settings.API_V1_STR}/analytics/rfm/segments",
+                         params={"dataset_id": retail_dataset, "k": 4})
     assert seg_res.status_code == 200
 
-    # Repeat Purchase ML POST
     rp_res = client.post(
         f"{settings.API_V1_STR}/analytics/repeat-purchase/train",
-        json={"prediction_window_days": 30, "random_state": 42},
+        json={"dataset_id": retail_dataset, "prediction_window_days": 30, "random_state": 42},
     )
-    assert rp_res.status_code == 200
-    rp_data = rp_res.json()
-    assert "data" in rp_data
+    assert rp_res.status_code == 200, rp_res.text
+    assert rp_res.json()["dataset_id"] == retail_dataset
+    assert "data" in rp_res.json()
+
+    # k is validated by the request schema (2..10) and unknown fields are rejected
+    bad = client.post(f"{settings.API_V1_STR}/analytics/rfm/run", json={"dataset_id": retail_dataset, "k": 1})
+    assert bad.status_code == 422
+    extra = client.post(f"{settings.API_V1_STR}/analytics/rfm/run", json={"dataset_id": retail_dataset, "file_path": "x"})
+    assert extra.status_code == 422

@@ -159,10 +159,12 @@ class StarSchemaETL:
         if self.COL_DESC not in df.columns:
             df[self.COL_DESC] = df.get(self.COL_STOCK, pd.Series(["Unknown"] * len(df)))
 
-        # Ensure string type for key columns
+        # Ensure string type for key columns. Missing values are mapped *before* the
+        # string cast so they never become the literal strings "None" / "nan".
         for col in [self.COL_INVOICE, self.COL_CUSTOMER, self.COL_STOCK, self.COL_COUNTRY]:
-            df[col] = df[col].astype(str).str.strip().fillna("Unknown")
+            df[col] = df[col].where(df[col].notna(), "").astype(str).str.strip()
         df[self.COL_CUSTOMER] = df[self.COL_CUSTOMER].replace({"nan": "GUEST", "": "GUEST"})
+        df[self.COL_COUNTRY] = df[self.COL_COUNTRY].replace({"nan": "Unknown", "": "Unknown"})
 
         # Numeric coercion
         df[self.COL_QTY] = pd.to_numeric(df.get(self.COL_QTY, 1), errors="coerce").fillna(1)

@@ -137,49 +137,59 @@ def test_eda_customer_tracked_dataset(customer_sample_df):
     assert cust_dist["top_10_customers"][0]["total_spend"] == 270.0
 
 
-def test_api_eda_endpoints_with_active_dataset():
-    """Tests EDA REST endpoints against the active dataset."""
-    # Overview
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/overview")
+def test_api_eda_endpoints_with_selected_dataset(retail_dataset):
+    """Tests EDA REST endpoints against an explicitly selected, loaded dataset."""
+    params = {"dataset_id": retail_dataset}
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/overview", params=params)
     assert res.status_code == 200
     data = res.json()
-    assert data["status"] == "success"
-    assert "total_revenue" in data["data"]
-    assert "total_transactions" in data["data"]
+    assert data["status"] == "success" and data["dataset_id"] == retail_dataset
+    assert data["data"]["total_revenue"] > 0
+    assert data["data"]["has_customer_tracking"] is True
 
-    # Trends
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/trends")
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/trends", params=params)
     assert res.status_code == 200
-    assert "monthly_trends" in res.json()["data"]
+    assert len(res.json()["data"]["monthly_trends"]) >= 8
 
-    # Products
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/products?top_n=5")
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/products", params={**params, "top_n": 5})
     assert res.status_code == 200
-    assert "top_products_by_revenue" in res.json()["data"]
+    assert len(res.json()["data"]["top_products_by_revenue"]) == 5
 
-    # Geography
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/geography?top_n=5")
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/geography", params={**params, "top_n": 5})
     assert res.status_code == 200
-    assert "geography_breakdown" in res.json()["data"]
+    assert res.json()["data"]["total_distinct_regions"] == 8
 
-    # Seasonality
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/seasonality")
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/seasonality", params=params)
     assert res.status_code == 200
     assert "day_of_week_distribution" in res.json()["data"]
 
-    # Customer Distribution
-    res = client.get(f"{settings.API_V1_STR}/analytics/eda/customer-distribution")
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/customer-distribution", params=params)
     assert res.status_code == 200
-    assert "available" in res.json()["data"]
+    assert res.json()["data"]["available"] is True
 
-    # Full Run POST
-    post_res = client.post(
-        f"{settings.API_V1_STR}/analytics/eda/run",
-        json={"top_n": 5},
-    )
+    post_res = client.post(f"{settings.API_V1_STR}/analytics/eda/run", json={"dataset_id": retail_dataset, "top_n": 5})
     assert post_res.status_code == 200
     report = post_res.json()["data"]
-    assert "overview_kpis" in report
-    assert "revenue_trends" in report
-    assert "top_products_and_categories" in report
-    assert "continuous_variable_statistics" in report
+    for key in ("overview_kpis", "revenue_trends", "top_products_and_categories", "continuous_variable_statistics"):
+        assert key in report
+
+
+def test_api_eda_refuses_missing_dataset():
+    res = client.get(f"{settings.API_V1_STR}/analytics/eda/overview")
+    assert res.status_code == 400
+    assert res.json()["code"] == "dataset_not_selected"
+
+
+def test_price_only_column_is_not_treated_as_revenue():
+    """A bare unit-price column must not be summed as revenue (Stage 1 finding C1)."""
+    df = pd.DataFrame({
+        "order_id": ["1", "2", "3"],
+        "item": ["A", "B", "C"],
+        "qty": [10, 1, 2],
+        "price": [2.0, 5.0, 1.5],
+        "order_date": ["2025-01-01", "2025-01-02", "2025-01-03"],
+    })
+    resolved, meta = DatasetResolver.resolve_dataset(df=df)
+    rev_col = meta["column_mappings"]["revenue_col"]
+    assert rev_col != "price"
+    assert resolved[rev_col].sum() == 10 * 2.0 + 1 * 5.0 + 2 * 1.5

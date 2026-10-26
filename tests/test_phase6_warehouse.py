@@ -1,17 +1,13 @@
 """
-Tests for Phase 6: Supabase Star Schema ETL Engine and Phase 7: Warehouse API.
+Tests for the optional Supabase export (Phase 6 ETL engine, Phase 7 warehouse API).
 
-Test categories:
-  1. ETL DataFrame preparation (unit tests — no Supabase required)
-  2. ETL dry-run logic (dim extraction statistics)
-  3. StarSchemaETL.check_schema_status() mock behavior
-  4. Warehouse API endpoints (functional tests via TestClient)
-
-NOTE: Actual Supabase write tests are integration tests that require
-      SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to be configured and
-      the star schema to be migrated. They are skipped automatically
-      when Supabase is not configured, so the standard test suite
-      (49 existing + these Phase 6/7 tests) passes without a live DB.
+The per-dataset DuckDB warehouse is the source of truth (see test_ingestion_warehouse.py).
+The cloud export is opt-in via ENABLE_CLOUD_EXPORT and has not been verified against a
+live Supabase project, so nothing here talks to a real database:
+  1. ETL DataFrame preparation (unit tests)
+  2. Export preview on a loaded dataset (read-only)
+  3. Opt-in gating and NOT_CONFIGURED behaviour (Supabase client mocked)
+  4. Status / summary endpoints with a mocked client
 """
 
 import pytest
@@ -131,6 +127,17 @@ def test_etl_prepare_df_guest_customer_filled(retail_df):
     assert "GUEST" in prepped[StarSchemaETL.COL_CUSTOMER].values
 
 
+def test_etl_prepare_df_missing_keys_do_not_become_none_strings(retail_df):
+    """Warehouse frames carry missing customer/country as None; they must not export as the text 'None'."""
+    df = retail_df.astype({"customer_id": object, "country": object})
+    df.loc[0, "customer_id"] = None
+    df.loc[1, "country"] = None
+    prepped = StarSchemaETL(df, dataset_id="none_test")._prepare_df()
+    assert prepped.loc[0, StarSchemaETL.COL_CUSTOMER] == "GUEST"
+    assert prepped.loc[1, StarSchemaETL.COL_COUNTRY] == "Unknown"
+    assert "None" not in set(prepped[StarSchemaETL.COL_CUSTOMER]) | set(prepped[StarSchemaETL.COL_COUNTRY])
+
+
 def test_etl_prepare_df_drops_null_dates(retail_df):
     """Verifies rows with unparseable dates are dropped cleanly."""
     df = retail_df.copy()
@@ -140,34 +147,45 @@ def test_etl_prepare_df_drops_null_dates(retail_df):
     assert len(prepped) == 4  # one row dropped
 
 
-def test_etl_preview_endpoint(retail_df):
-    """Tests the ETL preview API endpoint via active dataset fallback."""
-    # The preview endpoint should return dimension cardinalities without writing to DB
-    from src.preprocessing.dataset_registry import registry
-    registry.set_active_dataset("online_retail_ii")
-    res = client.get(f"{settings.API_V1_STR}/warehouse/etl/preview")
-    assert res.status_code == 200
-    data = res.json()["data"]
-    assert "unique_dates" in data
-    assert "unique_products" in data
-    assert "estimated_fact_rows" in data
+def test_etl_preview_endpoint(retail_dataset):
+    """The read-only export preview works on an explicitly selected dataset and writes nothing."""
+    res = client.get(f"{settings.API_V1_STR}/warehouse/etl/preview", params={"dataset_id": retail_dataset})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["dataset_id"] == retail_dataset
+    data = body["data"]
     assert data["preview_mode"] is True
+    assert data["unique_products"] == 12
+    assert data["unique_countries"] == 8
+    assert data["estimated_fact_rows"] == data["source_rows"] > 0
+    assert data["cloud_export_enabled"] is False
 
 
-def test_etl_run_not_configured():
-    """Verifies ETL run returns NOT_CONFIGURED status when Supabase is not set up."""
-    # Use a real retail dataset but intercept the supabase client
+def test_etl_preview_requires_a_dataset():
+    """No silent fallback: the preview refuses to run without a dataset_id."""
+    res = client.get(f"{settings.API_V1_STR}/warehouse/etl/preview")
+    assert res.status_code == 400
+    assert res.json()["code"] == "dataset_not_selected"
+
+
+def test_etl_run_disabled_by_default(retail_dataset):
+    """Cloud export writes are opt-in (ENABLE_CLOUD_EXPORT); by default /etl/run and /migrate return 503."""
+    res = client.post(f"{settings.API_V1_STR}/warehouse/etl/run", json={"dataset_id": retail_dataset})
+    assert res.status_code == 503
+    assert "ENABLE_CLOUD_EXPORT" in res.json()["detail"]
+    res = client.post(f"{settings.API_V1_STR}/warehouse/migrate", json={"confirm": True})
+    assert res.status_code == 503
+
+
+def test_etl_run_not_configured(retail_dataset, monkeypatch):
+    """With export enabled but no Supabase client, the run reports NOT_CONFIGURED instead of failing."""
+    monkeypatch.setattr(settings, "ENABLE_CLOUD_EXPORT", True)
     with patch("src.warehouse.etl_engine.get_supabase_client", return_value=None):
-        from src.preprocessing.dataset_registry import registry
-        registry.set_active_dataset("online_retail_ii")
-        res = client.post(
-            f"{settings.API_V1_STR}/warehouse/etl/run",
-            json={"dataset_id": "online_retail_ii"},
-        )
-        assert res.status_code == 200
-        data = res.json()
-        # Status should reflect not_configured when Supabase client returns None
-        assert data["data"]["status"] in ("NOT_CONFIGURED", "FAILED", "not_configured")
+        res = client.post(f"{settings.API_V1_STR}/warehouse/etl/run", json={"dataset_id": retail_dataset})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "not_configured"
+    assert body["data"]["status"] == "NOT_CONFIGURED"
 
 
 def test_warehouse_status_not_configured():

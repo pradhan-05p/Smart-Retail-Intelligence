@@ -109,25 +109,29 @@ def test_product_recommendations(sample_basket_df):
     assert "Wireless Mouse" in rec_names
 
 
-def test_api_basket_endpoints():
-    """Tests Market Basket REST endpoints on active retail dataset."""
-    from src.preprocessing.dataset_registry import registry
-    registry.set_active_dataset("online_retail_ii")
+def test_api_basket_endpoints(retail_dataset):
+    """Market basket endpoints mine the explicitly selected, loaded dataset."""
+    heart = "WHITE HANGING HEART, T-LIGHT HOLDER"  # quoted field with an embedded comma in the CSV
+    lantern = "WHITE METAL LANTERN"
 
-    # POST /basket/mine
     mine_res = client.post(
         f"{settings.API_V1_STR}/analytics/basket/mine",
-        json={"dataset_id": "online_retail_ii", "min_support": 0.02, "min_confidence": 0.30, "sample_size": 5000},
+        json={"dataset_id": retail_dataset, "min_support": 0.02, "min_confidence": 0.30, "sample_size": 5000},
     )
-    assert mine_res.status_code == 200
-    data = mine_res.json()["data"]
+    assert mine_res.status_code == 200, mine_res.text
+    body = mine_res.json()
+    assert body["dataset_id"] == retail_dataset
+    data = body["data"]
     assert data["is_supported"] is True
+    # The synthetic generator always puts these two products in the same basket.
+    assert any(heart in rule["antecedents"] and lantern in rule["consequents"] for rule in data["rules"])
 
-    # GET /basket/rules
-    rules_res = client.get(f"{settings.API_V1_STR}/analytics/basket/rules?dataset_id=online_retail_ii&min_support=0.02")
+    rules_res = client.get(f"{settings.API_V1_STR}/analytics/basket/rules",
+                           params={"dataset_id": retail_dataset, "min_support": 0.02})
     assert rules_res.status_code == 200
 
-    # GET /basket/recommend
-    rec_res = client.get(f"{settings.API_V1_STR}/analytics/basket/recommend?dataset_id=online_retail_ii&product_query=LIGHTS&top_n=3")
-    assert rec_res.status_code == 200
-    assert "data" in rec_res.json()
+    rec_res = client.get(f"{settings.API_V1_STR}/analytics/basket/recommend",
+                         params={"dataset_id": retail_dataset, "product_query": "WHITE HANGING", "top_n": 3})
+    assert rec_res.status_code == 200, rec_res.text
+    recommended = [r["recommended_product"] for r in rec_res.json()["data"]["recommendations"]]
+    assert lantern in recommended

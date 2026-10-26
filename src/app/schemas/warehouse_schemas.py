@@ -3,20 +3,18 @@ Pydantic Schemas for Phase 6 (Star Schema ETL) and Phase 7 (Warehouse API).
 """
 
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ─── Phase 6: ETL Request / Response ─────────────────────────────────────────
 
 class ETLRunRequest(BaseModel):
-    """Request to trigger a star-schema ETL load from a registered dataset."""
+    """Request to export a loaded dataset's warehouse rows to the optional cloud star schema."""
+    model_config = ConfigDict(extra="forbid")
+
     dataset_id: Optional[str] = Field(
         default=None,
-        description="Registered dataset ID to ETL into the star schema. Defaults to active dataset.",
-    )
-    file_path: Optional[str] = Field(
-        default=None,
-        description="Optional direct file path to a cleaned CSV/Excel file to ETL.",
+        description="ID of a loaded dataset (required).",
     )
     batch_size: Optional[int] = Field(
         default=None,
@@ -27,14 +25,12 @@ class ETLRunRequest(BaseModel):
 
 
 class ETLPreviewRequest(BaseModel):
-    """Request to preview ETL dimension statistics before loading."""
+    """Request to preview cloud-export dimension statistics."""
+    model_config = ConfigDict(extra="forbid")
+
     dataset_id: Optional[str] = Field(
         default=None,
-        description="Registered dataset ID to preview. Defaults to active dataset.",
-    )
-    file_path: Optional[str] = Field(
-        default=None,
-        description="Optional direct file path to a cleaned CSV/Excel file to preview.",
+        description="ID of a loaded dataset (required).",
     )
 
 

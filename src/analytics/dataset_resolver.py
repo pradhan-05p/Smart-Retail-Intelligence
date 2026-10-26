@@ -1,17 +1,19 @@
 """
-Dynamic Dataset Resolver and Semantic Role Mapping for Analytics.
-Resolves datasets from the registry, raw/cleaned paths, or in-memory DataFrames,
-and discovers canonical analytical dimensions across arbitrary schemas.
+Dataset resolution and semantic role mapping for the analytics engines.
+
+* ``resolve_dataset(dataset_id=...)`` returns the published warehouse data of a loaded
+  dataset with an explicit column mapping taken from its ingestion configuration.
+  There is no implicit "active" dataset and no fallback to a bundled benchmark: an
+  unknown, unloaded or missing ``dataset_id`` raises a typed ingestion error.
+* ``resolve_dataset(df=...)`` keeps the heuristic discovery path for in-memory frames
+  (used by unit tests and ad-hoc analysis).
+* Direct server file paths are not accepted.
 """
 
-from pathlib import Path
-from typing import Dict, Optional, Tuple, Any, List
+from typing import Dict, Optional, Tuple, Any
 import pandas as pd
-import numpy as np
 
-from src.config import settings
-from src.preprocessing.dataset_registry import registry
-from src.profiling.data_loader import DatasetLoader
+from src.ingestion.errors import InvalidRequest
 from src.profiling.column_role_detector import (
     ColumnRoleDetector,
     ROLE_CUSTOMER_ID,
@@ -36,85 +38,32 @@ class DatasetResolver:
         df: Optional[pd.DataFrame] = None,
     ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         """
-        Loads the dataset and discovers analytical column mappings.
-        
+        Returns (DataFrame, metadata). ``metadata["column_mappings"]`` is always explicit.
+
         Args:
-            dataset_id: Optional ID registered in DatasetRegistry.
-            file_path: Optional explicit file path.
-            df: Optional in-memory DataFrame.
-            
-        Returns:
-            Tuple of (DataFrame, metadata_dict)
+            dataset_id: ID of a loaded dataset (required unless ``df`` is given).
+            file_path: Not supported; present only to give callers a clear error.
+            df: Optional in-memory DataFrame (heuristic role discovery).
         """
+        if file_path is not None:
+            raise InvalidRequest(
+                "Direct file paths are not accepted. Upload the file and use its dataset_id.",
+                code="file_path_not_supported",
+            )
+
+        if df is None:
+            from src.analytics.warehouse_frames import load_flat_frame
+
+            frame, meta = load_flat_frame(dataset_id)
+            return frame, {**meta, "column_mappings": dict(meta["column_mappings"])}
+
         metadata: Dict[str, Any] = {
-            "dataset_id": dataset_id or "unregistered",
-            "name": "Custom Dataset",
-            "source_path": None,
+            "dataset_id": dataset_id or "in_memory",
+            "name": "In-Memory DataFrame",
+            "source": "memory",
             "is_from_registry": False,
         }
-
-        resolved_df: Optional[pd.DataFrame] = None
-
-        if df is not None:
-            resolved_df = df.copy()
-            metadata["name"] = "In-Memory DataFrame"
-        elif file_path is not None:
-            path = Path(file_path)
-            if not path.exists():
-                raise FileNotFoundError(f"Requested dataset file not found: {file_path}")
-            resolved_df = DatasetLoader.load_dataset(path)
-            metadata["source_path"] = str(path)
-            metadata["name"] = path.name
-        else:
-            # Query from registry
-            target_id = dataset_id if (dataset_id and dataset_id != "active") else None
-            record = None
-            if target_id:
-                record = registry.get_dataset(target_id)
-                if not record:
-                    raise KeyError(f"Dataset ID '{target_id}' is not registered in the system.")
-            else:
-                record = registry.get_active_dataset()
-
-            if record:
-                metadata["dataset_id"] = record.get("dataset_id")
-                metadata["name"] = record.get("name")
-                metadata["is_from_registry"] = True
-
-                # Prefer cleaned_path if available
-                def _resolve_existing_path(p_str):
-                    if not p_str:
-                        return None
-                    p = Path(p_str)
-                    if not p.is_absolute():
-                        p = settings.PROJECT_ROOT / p
-                    return p if p.exists() else None
-
-                cleaned = record.get("cleaned_path")
-                raw = record.get("raw_path")
-                chosen_path = _resolve_existing_path(cleaned) or _resolve_existing_path(raw)
-
-                if chosen_path:
-                    metadata["source_path"] = str(chosen_path)
-                    resolved_df = DatasetLoader.load_dataset(chosen_path)
-                elif target_id:
-                    raise FileNotFoundError(f"Data file for requested dataset '{target_id}' could not be located on disk.")
-                elif settings.CLEANED_DATA_FILE.exists():
-                    resolved_df = DatasetLoader.load_dataset(settings.CLEANED_DATA_FILE)
-                    metadata["dataset_id"] = "online_retail_ii"
-                    metadata["name"] = "Online Retail II (Benchmark)"
-                    metadata["source_path"] = str(settings.CLEANED_DATA_FILE)
-                else:
-                    raise FileNotFoundError(f"Data file for dataset '{record.get('dataset_id')}' could not be located.")
-            else:
-                # Ultimate fallback to benchmark cleaned dataset if present
-                if settings.CLEANED_DATA_FILE.exists():
-                    resolved_df = DatasetLoader.load_dataset(settings.CLEANED_DATA_FILE)
-                    metadata["dataset_id"] = "online_retail_ii"
-                    metadata["name"] = "Online Retail II (Benchmark)"
-                    metadata["source_path"] = str(settings.CLEANED_DATA_FILE)
-                else:
-                    raise RuntimeError("No active or registered datasets found, and benchmark file is absent.")
+        resolved_df = df.copy()
 
         # Discover semantic column mappings
         mappings = cls.discover_column_roles(resolved_df)
@@ -170,13 +119,17 @@ class DatasetResolver:
         for c in cols:
             r = roles_dict.get(c, {}).get("suggested_role")
             n = norm_map[c]
-            if any(k in n for k in ["totalrevenue", "totalsales", "revenue", "sales", "revenueinr", "salesamount"]):
+            if any(k in n for k in ["totalrevenue", "totalsales", "revenue", "sales", "revenueinr", "salesamount",
+                                    "totalprice", "linetotal", "totalamount"]):
                 mappings["revenue_col"] = c
                 break
         if not mappings["revenue_col"]:
+            # A per-unit price/cost/rate/fee column is never revenue: when no revenue-named
+            # column exists, revenue is computed as quantity x unit price instead.
             for c in cols:
                 r = roles_dict.get(c, {}).get("suggested_role")
-                if r == ROLE_MONETARY:
+                n = norm_map[c]
+                if r == ROLE_MONETARY and not any(k in n for k in ["price", "rate", "cost", "fee", "unit"]):
                     mappings["revenue_col"] = c
                     break
 

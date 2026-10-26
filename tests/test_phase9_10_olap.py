@@ -1,14 +1,18 @@
 """
 Unit and Integration Tests for Phase 9 & 10:
-SQL & In-Memory OLAP Engine, 3D Spatial OLAP Cube, and Review Defect Verifications.
+Legacy pandas OLAP engine, 3D spatial OLAP cube, and the Stage 1 review-defect checks.
+
+The engine tests run on the synthetic ``retail_dataset`` (loaded through the ingestion
+pipeline). The defect checks pin figures of the bundled Online Retail II benchmark and
+use the ``benchmark_dataset`` fixture, which loads that CSV through the same pipeline
+(skipped when the CSV is not present). Nothing is resolved implicitly.
 """
 
 from __future__ import annotations
 
 from datetime import date
-import io
+
 import pytest
-import pandas as pd
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -25,9 +29,16 @@ client = TestClient(app)
 
 # ─── OLAP Engine Tests ────────────────────────────────────────────────────────
 
-def test_olap_cube_config_defaults():
+def test_olap_engine_requires_a_dataset():
+    """No silent benchmark fallback: constructing the engine without a dataset is refused."""
+    with pytest.raises(Exception) as info:
+        OLAPEngine()
+    assert getattr(info.value, "code", "") == "dataset_not_selected"
+
+
+def test_olap_cube_config_defaults(retail_dataset):
     """Verify cube configuration discovery and retail defaults."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
     config = engine.get_cube_config()
 
     assert "dimensions" in config
@@ -46,9 +57,9 @@ def test_olap_cube_config_defaults():
     assert "day_of_week" in config["axis_values"]
 
 
-def test_olap_3d_cube_coordinates_and_bounding():
+def test_olap_3d_cube_coordinates_and_bounding(retail_dataset):
     """Verify 3D coordinate generation, intensity normalization, and block limit truncation."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
 
     # Bounded query (high cardinality test)
     result_bounded = engine.get_3d_olap_data(block_limit=100)
@@ -69,7 +80,7 @@ def test_olap_3d_cube_coordinates_and_bounding():
         assert "revenue" in block
         assert "is_empty" in block
 
-    # Complete grid test
+    # Complete grid test (Norway only trades on Mondays in the synthetic data -> empty cells)
     complete_result = engine.get_3d_olap_data(block_limit=10000)
     expected_cells = (
         len(complete_result["axes"]["x_labels"]) *
@@ -81,17 +92,17 @@ def test_olap_3d_cube_coordinates_and_bounding():
     assert any(b["is_empty"] for b in complete_result["blocks"])
 
 
-def test_olap_non_unique_dimensions_rejected():
+def test_olap_non_unique_dimensions_rejected(retail_dataset):
     """Verify that selecting duplicate axes raises 422 HTTP exception."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
     with pytest.raises(HTTPException) as exc_info:
         engine.get_3d_olap_data(x_dim="country", y_dim="country", z_dim="month_name")
     assert exc_info.value.status_code == 422
 
 
-def test_olap_operations_rollup_drilldown_dice_slice():
+def test_olap_operations_rollup_drilldown_dice_slice(retail_dataset):
     """Verify Rollup, Drilldown, Dice, Slice, and Pivot analytical operations."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
 
     # Rollup
     rollup = engine.get_olap_data(operation="rollup")
@@ -125,9 +136,9 @@ def test_olap_operations_rollup_drilldown_dice_slice():
     assert "pivot_matrix" in pivot_res
 
 
-def test_olap_invalid_date_range_rejected():
+def test_olap_invalid_date_range_rejected(retail_dataset):
     """Verify that inverted date range (date_from > date_to) is rejected with 422."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
     with pytest.raises(HTTPException) as exc_info:
         engine.get_olap_data(
             operation="rollup",
@@ -137,9 +148,9 @@ def test_olap_invalid_date_range_rejected():
     assert exc_info.value.status_code == 422
 
 
-def test_olap_empty_date_strings_are_ignored():
+def test_olap_empty_date_strings_are_ignored(retail_dataset):
     """Empty or sentinel query-date values should not crash the cube or analytics endpoints."""
-    engine = OLAPEngine()
+    engine = OLAPEngine(dataset_id=retail_dataset)
 
     result = engine.get_3d_olap_data(
         x_dim="month_name",
@@ -158,55 +169,46 @@ def test_olap_empty_date_strings_are_ignored():
 
 # ─── API Integration Tests ───────────────────────────────────────────────────
 
-def test_api_olap_endpoints():
-    """Verify that all Phase 9 & 10 REST API endpoints return 200 with valid JSON."""
-    res_cfg = client.get("/api/olap/cube-config")
-    assert res_cfg.status_code == 200
+def test_api_olap_endpoints(retail_dataset):
+    """Verify that the Phase 9 & 10 REST endpoints return 200 with valid JSON for a selected dataset."""
+    params = {"dataset_id": retail_dataset}
+    res_cfg = client.get("/api/olap/cube-config", params=params)
+    assert res_cfg.status_code == 200, res_cfg.text
     assert res_cfg.json()["defaults"]["x"] == "month_name"
 
-    res_cube = client.get("/api/olap/3d-cube?block_limit=50")
+    res_cube = client.get("/api/olap/3d-cube", params={**params, "block_limit": 50})
     assert res_cube.status_code == 200
     assert len(res_cube.json()["blocks"]) <= 50
 
-    res_analytics = client.get("/api/olap/analytics?operation=rollup")
+    res_analytics = client.get("/api/olap/analytics", params={**params, "operation": "rollup"})
     assert res_analytics.status_code == 200
     assert res_analytics.json()["records_count"] > 0
 
-    res_filters = client.get("/api/olap/filters")
+    res_filters = client.get("/api/olap/filters", params=params)
     assert res_filters.status_code == 200
-    assert len(res_filters.json()["regions"]) > 0
+    assert len(res_filters.json()["regions"]) == 8
 
-    res_kpis = client.get("/api/olap/kpis")
+    res_kpis = client.get("/api/olap/kpis", params=params)
     assert res_kpis.status_code == 200
     assert res_kpis.json()["total_revenue"] > 0
 
-
-def test_api_olap_upload_csv():
-    """Verify custom CSV upload endpoint for 3D OLAP Cube."""
-    csv_content = (
-        "month_name,country,day_of_week,total_revenue\n"
-        "January,United Kingdom,Monday,500.0\n"
-        "February,France,Tuesday,300.0\n"
-    )
-    res = client.post(
-        "/api/olap/upload-csv",
-        files={"file": ("test.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")},
-    )
-    assert res.status_code == 200
-    assert "dimensions" in res.json()
+    # The legacy upload route was removed; uploads go through /api/datasets/uploads.
+    assert client.post("/api/olap/upload-csv").status_code in (404, 405)
 
 
-# ─── Verification of the 5 Code-Level Review Defects ─────────────────────────
+# ─── Verification of the 5 Code-Level Review Defects (benchmark figures) ─────
 
-def test_defect_1_sku_catalog_count_is_4631():
+def _benchmark_frame(dataset_id):
+    df, meta = DatasetResolver.resolve_dataset(dataset_id)
+    return df, meta["column_mappings"]
+
+
+def test_defect_1_sku_catalog_count_is_4631(benchmark_dataset):
     """
-    Defect 1: Cleaned profile has 4,631 unique stock_code values and 5,241 unique descriptions.
-    Previously, DatasetResolver prioritized description over stock_code, so product_col
-    counted 5,241 descriptions under 'Distinct SKUs'.
-    Verify product_col is stock_code (4,631) and description_col is 5,241.
+    Defect 1: The benchmark has 4,631 unique stock codes and 5,241 unique line descriptions.
+    product_col must be the stock code (4,631), not the description (5,241).
     """
-    df, _ = DatasetResolver.resolve_dataset("online_retail_ii")
-    roles = DatasetResolver.discover_column_roles(df)
+    df, roles = _benchmark_frame(benchmark_dataset)
     eda = EDAEngine(df, roles)
     kpis = eda.get_overview_kpis()
 
@@ -217,14 +219,12 @@ def test_defect_1_sku_catalog_count_is_4631():
     assert round(kpis["average_order_value"], 2) == 469.98
 
 
-def test_defect_2_customer_12346_not_champions():
+def test_defect_2_customer_12346_not_champions(benchmark_dataset):
     """
     Defect 2: Customer 12346 has recency 326 days and spend £77,556.46.
-    Previously, rank-based composite score allowed this lapsed customer to be labeled 'Champions'.
-    Verify customer 12346 is semantically classified as 'At Risk'.
+    A rank-based composite score once labelled this lapsed customer 'Champions'.
     """
-    df, _ = DatasetResolver.resolve_dataset("online_retail_ii")
-    roles = DatasetResolver.discover_column_roles(df)
+    df, roles = _benchmark_frame(benchmark_dataset)
     rfm_engine = RFMEngine(df, roles)
     clustering = rfm_engine.run_rfm_clustering(k=4)
 
@@ -233,13 +233,11 @@ def test_defect_2_customer_12346_not_champions():
     assert c12346["segment_name"] == "At Risk"
 
 
-def test_defect_3_repeat_purchase_metrics_and_baseline():
+def test_defect_3_repeat_purchase_metrics_and_baseline(benchmark_dataset):
     """
     Defect 3: Baseline ROC-AUC was hardcoded to 0.5; feature importances did not sum to 100%.
-    Verify baseline ROC-AUC is calculated and Random Forest feature importances sum to 100.0%.
     """
-    df, _ = DatasetResolver.resolve_dataset("online_retail_ii")
-    roles = DatasetResolver.discover_column_roles(df)
+    df, roles = _benchmark_frame(benchmark_dataset)
     ml_engine = RepeatPurchaseML(df, roles)
     eval_res = ml_engine.train_and_evaluate()
 
@@ -251,14 +249,12 @@ def test_defect_3_repeat_purchase_metrics_and_baseline():
     assert pytest.approx(total_pct, 0.01) == 100.0
 
 
-def test_defect_4_market_basket_threshold_integrity():
+def test_defect_4_market_basket_threshold_integrity(benchmark_dataset):
     """
-    Defect 4: Apriori silently lowered support and confidence behind the user's back.
-    Verify that when allow_adaptive_fallback is False (default), effective thresholds
-    strictly match requested thresholds and are accurately reported.
+    Defect 4: Apriori silently lowered support and confidence.
+    With allow_adaptive_fallback=False (default) the effective thresholds equal the requested ones.
     """
-    df, _ = DatasetResolver.resolve_dataset("online_retail_ii")
-    roles = DatasetResolver.discover_column_roles(df)
+    df, roles = _benchmark_frame(benchmark_dataset)
     basket_engine = MarketBasketEngine(df, roles)
     rules_res = basket_engine.mine_rules(
         min_support=0.03,
@@ -274,76 +270,14 @@ def test_defect_4_market_basket_threshold_integrity():
     assert metadata["threshold_adjusted"] is False
 
 
-def test_defect_5_aov_documentation_and_badge():
+def test_defect_5_aov_documentation_and_badge(benchmark_dataset):
     """
-    Defect 5: AOV definition and dynamic data badge verification.
-    Verify AOV is total_revenue / total_transactions (£469.98) and registered metadata is intact.
+    Defect 5: AOV is total_revenue / total_transactions (£469.98 on the benchmark).
     """
-    df, _ = DatasetResolver.resolve_dataset("online_retail_ii")
-    roles = DatasetResolver.discover_column_roles(df)
+    df, roles = _benchmark_frame(benchmark_dataset)
     eda = EDAEngine(df, roles)
     kpis = eda.get_overview_kpis()
 
     calc_aov = round(kpis["total_revenue"] / kpis["total_transactions"], 2)
     assert kpis["average_order_value"] == calc_aov
     assert calc_aov == 469.98
-
-
-def test_session_preprocessing(tmp_path):
-    """Verify session data validation, duplicate removal, and categorical encoding."""
-    from src.warehouse.session_preprocessor import clean_and_encode_sessions
-    import json
-
-    input_df = pd.DataFrame([
-        {
-            "session_id": "s1",
-            "user_id": "u1",
-            "session_start_date": "2026-01-01",
-            "region": "US",
-            "top_category": "Electronics",
-            "duration_sec": 100,
-            "avg_price": 50,
-        },
-        {
-            "session_id": "s1",
-            "user_id": "u1",
-            "session_start_date": "2026-01-01",
-            "region": "US",
-            "top_category": "Electronics",
-            "duration_sec": 100,
-            "avg_price": 50,
-        },
-        {
-            "session_id": "s2",
-            "user_id": "u2",
-            "session_start_date": "invalid",
-            "region": None,
-            "top_category": "Shoes",
-            "duration_sec": 200,
-            "avg_price": 75,
-        },
-        {
-            "session_id": "s3",
-            "user_id": "u3",
-            "session_start_date": "2026-01-04",
-            "region": "UK",
-            "top_category": "Kitchen",
-            "duration_sec": 120,
-            "avg_price": 30,
-        },
-    ])
-    input_df.to_csv(tmp_path / "input.csv", index=False)
-
-    result = clean_and_encode_sessions(
-        input_filename="input.csv",
-        output_filename="output.csv",
-        mapping_filename="mapping.json",
-        base_dir=tmp_path,
-    )
-
-    assert len(result) == 2
-    assert "region_encoded" in result.columns
-    assert "top_category_encoded" in result.columns
-    mappings = json.loads((tmp_path / "mapping.json").read_text(encoding="utf-8"))
-    assert "region" in mappings
-    assert "top_category" in mappings

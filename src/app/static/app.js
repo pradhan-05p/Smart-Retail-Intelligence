@@ -14,17 +14,29 @@
 'use strict';
 
 const API = '/api';
+const SELECTED_DATASET_KEY = 'sri.selectedDatasetId';
 
 // ── State ────────────────────────────────────────────────────────────
-const state = { datasetId: null, datasetName: null };
+// The selected dataset lives in the browser (localStorage) and is sent explicitly with
+// every request. The server has no implicit "active" dataset and never falls back to a
+// bundled benchmark.
+const state = {
+  datasetId: null,
+  datasets: [],
+  config: null,
+  samples: [],
+  generation: 0,          // bumps on every dataset switch; stale responses are ignored
+  abort: null,            // AbortController for dataset-dependent requests
+};
 
 // ── Helpers ──────────────────────────────────────────────────────────
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 
 function esc(s) {
-  if (!s) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function money(v) {
@@ -32,15 +44,56 @@ function money(v) {
   return '£' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function num(v) { return v != null ? Number(v).toLocaleString() : '—'; }
+function num(v) { return v != null && v !== '' && !isNaN(v) ? Number(v).toLocaleString() : '—'; }
+
+function fmtBytes(n) {
+  if (n == null) return '—';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = Number(n), i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+class ApiError extends Error {
+  constructor(message, status, code, payload) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.payload = payload || {};
+  }
+}
+
+class StaleResponse extends Error {}
+
+function errorMessage(payload, status) {
+  const d = payload && payload.detail;
+  if (typeof d === 'string') return payload.hint ? `${d} ${payload.hint}` : d;
+  if (Array.isArray(d)) {
+    return d.map(e => `${(e.loc || []).slice(1).join('.') || 'request'}: ${e.msg}`).join('; ');
+  }
+  return `Request failed (HTTP ${status})`;
+}
 
 async function api(url, opts) {
   const res = await fetch(url, opts);
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `HTTP ${res.status}`);
+    const payload = await res.json().catch(() => ({}));
+    throw new ApiError(errorMessage(payload, res.status), res.status, payload.code, payload);
   }
+  if (res.status === 204) return {};
   return res.json();
+}
+
+// Dataset-dependent request: aborted on dataset switch and rejected if it resolves late.
+async function dsFetch(url, opts = {}) {
+  const gen = state.generation;
+  const res = await api(url, { ...opts, signal: state.abort ? state.abort.signal : undefined });
+  if (gen !== state.generation) throw new StaleResponse('stale');
+  return res;
+}
+
+function isCancelled(err) {
+  return err instanceof StaleResponse || (err && err.name === 'AbortError');
 }
 
 function q(params) {
@@ -51,302 +104,255 @@ function q(params) {
 }
 
 // ── Tab System ───────────────────────────────────────────────────────
+function activateTab(paneId) {
+  $$('.tab-btn').forEach(b => {
+    const on = b.dataset.tab === paneId;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $$('.tab-pane').forEach(p => p.classList.toggle('active', p.id === paneId));
+  if (paneId === 'pane-olap') onOlapTabActive(); else stopOlapAnimation();
+}
+
 function initTabs() {
   $$('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      $$('.tab-btn').forEach(b => b.classList.remove('active'));
-      $$('.tab-pane').forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      const pane = document.getElementById(btn.dataset.tab);
-      if (pane) pane.classList.add('active');
-      if (btn.dataset.tab === 'pane-olap') {
-        onOlapTabActive();
-      } else {
-        stopOlapAnimation();
-      }
-    });
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab));
   });
 }
 
+function onOlapTabActive() {
+  if (!olapInitialized) return;
+  handleResize();
+  startAnimationLoop();
+}
+
+function stopOlapAnimation() {
+  if (olapAnimId) cancelAnimationFrame(olapAnimId);
+  olapAnimId = null;
+  olapIsAnimating = false;
+}
+
 // ══════════════════════════════════════════════════════════════════════
-// MODULE: Datasets
+// MODULE: Datasets (registry, selection, deletion)
 // ══════════════════════════════════════════════════════════════════════
+
+function datasetLabel(d) {
+  const rows = d.summary && d.summary.rows_loaded != null ? ` — ${num(d.summary.rows_loaded)} rows` : '';
+  const pending = {
+    uploaded: ' (uploaded — finish mapping)',
+    processing: ' (loading…)',
+    failed: ' (load failed — review)',
+  }[d.status] || '';
+  return `${d.display_name}${d.selectable ? rows : ''}${d.selectable && d.status === 'processing' ? ' (reloading…)' : (d.selectable ? '' : pending)}`;
+}
 
 async function loadDatasets() {
+  const sel = $('#dataset-select');
   try {
-    const json = await api(`${API}/preprocessing/datasets`);
-    const sel = $('#dataset-select');
-    if (!sel) return;
-    sel.innerHTML = '<option value="">Select dataset…</option>';
-
-    const datasets = json.datasets || [];
-    if (datasets.length === 0) {
-      state.datasetId = null;
-      state.datasetName = null;
-      setStatus('No datasets registered');
-      return;
-    }
-
-    let foundActive = false;
-    const targetId = state.datasetId || json.active_dataset_id;
-
-    datasets.forEach(d => {
-      const opt = document.createElement('option');
-      opt.value = d.dataset_id;
-      opt.textContent = `${d.name} (${d.dataset_id})`;
-      if (d.dataset_id === targetId || (!targetId && d.is_active_for_olap)) {
-        opt.selected = true;
-        state.datasetId = d.dataset_id;
-        state.datasetName = d.name;
-        setStatus(d.name);
-        foundActive = true;
-      }
-      sel.appendChild(opt);
-    });
-
-    if (!foundActive && datasets.length > 0) {
-      sel.options[1].selected = true;
-      state.datasetId = datasets[0].dataset_id;
-      state.datasetName = datasets[0].name;
-      setStatus(datasets[0].name);
-    }
-
-    sel.onchange = (e) => {
-      if (e.target.value) activateDataset(e.target.value);
-    };
+    const json = await api(`${API}/datasets`);
+    state.datasets = json.datasets || [];
   } catch (err) {
     console.error('loadDatasets error:', err);
-    setStatus('No datasets registered');
+    state.datasets = [];
+    setStatus('Dataset registry unavailable');
   }
-}
-
-function initDatasetControls() {
-  const btnRemove = $('#btn-remove-dataset');
-  if (!btnRemove) return;
-
-  btnRemove.addEventListener('click', async () => {
-    const sel = $('#dataset-select');
-    const dsId = sel?.value || state.datasetId;
-    if (!dsId) {
-      alert('Please select a dataset from the dropdown to remove.');
-      return;
-    }
-
-    const selectedOption = sel ? sel.options[sel.selectedIndex] : null;
-    const dsLabel = selectedOption ? selectedOption.textContent : dsId;
-
-    if (!confirm(`Are you sure you want to remove "${dsLabel}" from the dataset list?`)) {
-      return;
-    }
-
-    btnRemove.disabled = true;
-    const originalContent = btnRemove.innerHTML;
-    btnRemove.innerHTML = `
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-      Removing…
-    `;
-
-    try {
-      await api(`${API}/preprocessing/datasets/${encodeURIComponent(dsId)}`, {
-        method: 'DELETE',
-      });
-
-      if (state.datasetId === dsId) {
-        state.datasetId = null;
-        state.datasetName = null;
-      }
-
-      await loadDatasets();
-
-      if (state.datasetId) {
-        await refreshAll();
-      } else {
-        setStatus('No dataset active');
-      }
-    } catch (err) {
-      console.error('Failed to remove dataset:', err);
-      alert(`Could not remove dataset: ${err.message || 'Server error'}`);
-    } finally {
-      btnRemove.disabled = false;
-      btnRemove.innerHTML = originalContent;
-    }
+  if (!sel) return state.datasets;
+  sel.innerHTML = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = state.datasets.length ? 'Select a dataset…' : 'No datasets yet';
+  sel.appendChild(placeholder);
+  state.datasets.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.dataset_id;
+    opt.textContent = datasetLabel(d);
+    if (d.dataset_id === state.datasetId) opt.selected = true;
+    sel.appendChild(opt);
   });
+  if (!state.datasetId) placeholder.selected = true;
+  const del = $('#btn-remove-dataset');
+  if (del) del.disabled = !state.datasets.length;
+  return state.datasets;
 }
 
-
-function setLoadingState() {
-  $('#kpi-revenue').textContent = '…';
-  $('#kpi-units').textContent = '…';
-  $('#kpi-orders').textContent = '…';
-  $('#kpi-aov').textContent = '…';
-  $('#kpi-customers').textContent = '…';
-  $('#kpi-products').textContent = '…';
-  $('#date-range').textContent = 'Updating analytics…';
-
-  const tbTrends = $('#tbody-trends');
-  if (tbTrends) tbTrends.innerHTML = '<tr><td colspan="5" class="center placeholder">Loading trends…</td></tr>';
-  const tbProds = $('#tbody-products');
-  if (tbProds) tbProds.innerHTML = '<tr><td colspan="4" class="center placeholder">Loading products…</td></tr>';
-  const tbGeo = $('#tbody-geo');
-  if (tbGeo) tbGeo.innerHTML = '<tr><td colspan="3" class="center placeholder">Loading geography…</td></tr>';
-  const tbSeason = $('#tbody-season');
-  if (tbSeason) tbSeason.innerHTML = '<tr><td colspan="3" class="center placeholder">Loading seasonality…</td></tr>';
-  const custDist = $('#customer-dist');
-  if (custDist) custDist.innerHTML = '<p class="placeholder">Analyzing customer distribution…</p>';
-
-  const rfmGrid = $('#rfm-grid');
-  if (rfmGrid) rfmGrid.innerHTML = '<p class="placeholder" style="padding:1rem">Segmenting customers…</p>';
-  const tbRfm = $('#tbody-rfm');
-  if (tbRfm) tbRfm.innerHTML = '<tr><td colspan="5" class="center placeholder">Loading customer segments…</td></tr>';
-
-  const ml = $('#ml-container');
-  if (ml) ml.innerHTML = '<p class="placeholder" style="padding:1rem">Evaluating repeat purchase ML models…</p>';
-
-  const bTrans = $('#basket-trans');
-  if (bTrans) bTrans.textContent = '…';
-  const bRules = $('#basket-rules');
-  if (bRules) bRules.textContent = '…';
-  const bLift = $('#basket-lift');
-  if (bLift) bLift.textContent = '…';
-
-  const tbRules = $('#tbody-rules');
-  if (tbRules) tbRules.innerHTML = '<tr><td colspan="5" class="center placeholder">Mining association rules…</td></tr>';
-  const bList = $('#bundles-list');
-  if (bList) bList.innerHTML = '<p class="placeholder">Analyzing co-purchased bundles…</p>';
-  const recDiv = $('#rec-results');
-  if (recDiv) recDiv.innerHTML = '<p class="placeholder">Search above to find co-purchased companion items.</p>';
-
-  // OLAP reset
-  const olapCells = $('#olap-kpi-cells');
-  if (olapCells) olapCells.textContent = '…';
-  const olapAct = $('#olap-kpi-active');
-  if (olapAct) olapAct.textContent = '…';
-  const olapRev = $('#olap-kpi-revenue');
-  if (olapRev) olapRev.textContent = '…';
-  const olapBanner = $('#olap-banner-status');
-  if (olapBanner) olapBanner.textContent = 'Loading cube metadata…';
-  const tbOlap = $('#tbody-olap-records');
-  if (tbOlap) tbOlap.innerHTML = '<tr><td colspan="4" class="center placeholder">Computing aggregations…</td></tr>';
-
-  // Audit reset
-  if ($('#audit-dataset-name')) $('#audit-dataset-name').textContent = 'Updating…';
-  if ($('#audit-kpi-raw')) $('#audit-kpi-raw').textContent = '…';
-  if ($('#audit-kpi-clean')) $('#audit-kpi-clean').textContent = '…';
-  if ($('#audit-kpi-removed')) $('#audit-kpi-removed').textContent = '…';
-  if ($('#audit-kpi-retention')) $('#audit-kpi-retention').textContent = '…';
-  const tbAuditOverview = $('#tbody-audit-overview');
-  if (tbAuditOverview) tbAuditOverview.innerHTML = '<tr><td colspan="4" class="center placeholder">Loading cleaning metrics…</td></tr>';
-  const tbAuditSteps = $('#tbody-audit-steps');
-  if (tbAuditSteps) tbAuditSteps.innerHTML = '<tr><td colspan="6" class="center placeholder">Loading transformation pipeline details…</td></tr>';
+function findDataset(id) {
+  return state.datasets.find(d => d.dataset_id === id) || null;
 }
 
-async function activateDataset(id) {
-  if (!id) return;
-  state.datasetId = id;
-  const sel = $('#dataset-select');
-  const selectedOpt = sel ? sel.options[sel.selectedIndex] : null;
-  const name = selectedOpt ? selectedOpt.textContent : id;
-  setStatus(`Loading ${name}…`);
-  setLoadingState();
+function setStatus(text) {
+  const el = $('#status-text');
+  if (el) el.textContent = text || 'No dataset selected';
+}
 
-  try {
-    const res = await api(`${API}/preprocessing/datasets/${id}/activate`, { method: 'POST' });
-    if (res.status === 'success' || res.dataset_id) {
-      setStatus(name);
-    } else {
-      setStatus(name);
-    }
-  } catch (err) {
-    console.error('Dataset activation error:', err);
-    setStatus(`Error activating: ${err.message || 'Check dataset registration'}`);
+function setDatasetDependentVisibility(hasDataset) {
+  const banner = $('#no-dataset-banner');
+  if (banner) banner.hidden = hasDataset;
+  $$('.requires-dataset').forEach(el => { el.hidden = !hasDataset; });
+  const olapEmpty = $('#olap-empty-state');
+  const olapWorkspace = $('#olap-workspace');
+  if (olapEmpty) olapEmpty.style.display = hasDataset ? 'none' : 'block';
+  if (olapWorkspace) olapWorkspace.style.display = hasDataset ? 'block' : 'none';
+}
+
+function resetDatasetRequests() {
+  state.generation += 1;
+  if (state.abort) state.abort.abort();
+  state.abort = new AbortController();
+  if (olapAbortCtrl) olapAbortCtrl.abort();
+}
+
+async function selectDataset(id) {
+  const ds = findDataset(id);
+  if (!ds) { clearSelection('The selected dataset no longer exists.'); return; }
+  if (!ds.selectable) {
+    // Not loaded yet: resume the ingestion flow instead of switching analytics to it.
+    const sel = $('#dataset-select');
+    if (sel) sel.value = state.datasetId || '';
+    openIngestModal({ datasetId: id });
+    return;
   }
+  resetDatasetRequests();
+  state.datasetId = id;
+  try { localStorage.setItem(SELECTED_DATASET_KEY, id); } catch (_) { /* storage unavailable */ }
+  const sel = $('#dataset-select');
+  if (sel) sel.value = id;
+  setStatus(ds.display_name);
+  setDatasetDependentVisibility(true);
+  olapState = JSON.parse(JSON.stringify(OLAP_INITIAL_STATE));
+  olapState.dataset_id = id;
+  olapStateHistory = [];
+  olapLastResponse = null;
+  olapFilterOptions = null;
+  setLoadingState();
   await refreshAll();
 }
 
-function setStatus(name) {
-  const el = $('#status-text');
-  if (el) el.textContent = name || 'No dataset active';
+function clearSelection(message) {
+  resetDatasetRequests();
+  state.datasetId = null;
+  try { localStorage.removeItem(SELECTED_DATASET_KEY); } catch (_) { /* storage unavailable */ }
+  const sel = $('#dataset-select');
+  if (sel) sel.value = '';
+  olapState = JSON.parse(JSON.stringify(OLAP_INITIAL_STATE));
+  olapStateHistory = [];
+  olapLastResponse = null;
+  setStatus(message || 'No dataset selected');
+  setDatasetDependentVisibility(false);
+  setNoDatasetState();
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// MODULE: Upload
-// ══════════════════════════════════════════════════════════════════════
-
-let uploadFile = null;
-
-function initUpload() {
-  const openBtn = $('#btn-upload');
-  const closeBtn = $('#btn-modal-close');
-  const bg = $('#modal-bg');
-  const zone = $('#dropzone');
-  const input = $('#file-input');
-  const submit = $('#btn-upload-submit');
-
-  if (openBtn && bg) openBtn.onclick = () => bg.classList.add('open');
-  if (closeBtn && bg) closeBtn.onclick = () => bg.classList.remove('open');
-  if (bg) bg.addEventListener('click', e => { if (e.target === bg) bg.classList.remove('open'); });
-
-  if (zone && input) {
-    zone.onclick = (e) => { if (e.target !== input) input.click(); };
-    input.onclick = (e) => { e.stopPropagation(); input.value = ''; };
-    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
-    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-    zone.addEventListener('drop', e => {
-      e.preventDefault();
-      zone.classList.remove('dragover');
-      if (e.dataTransfer.files.length) { input.files = e.dataTransfer.files; pickFile(input.files[0]); }
+function initDatasetControls() {
+  const sel = $('#dataset-select');
+  if (sel) {
+    sel.addEventListener('change', () => {
+      const id = sel.value;
+      if (!id) { clearSelection(); return; }
+      if (id !== state.datasetId || !findDataset(id)?.selectable) selectDataset(id);
     });
-    input.addEventListener('change', () => { if (input.files.length) pickFile(input.files[0]); });
   }
 
-  if (submit) submit.onclick = doUpload;
+  const btnRemove = $('#btn-remove-dataset');
+  if (btnRemove) {
+    btnRemove.addEventListener('click', async () => {
+      const id = sel ? sel.value : state.datasetId;
+      const ds = findDataset(id);
+      if (!ds) {
+        alert('Choose a dataset in the list first.');
+        return;
+      }
+      const ok = confirm(
+        `Delete "${ds.display_name}"?\n\nThis permanently deletes the uploaded file, its warehouse ` +
+        'and its data-quality audit from the server. This cannot be undone.'
+      );
+      if (!ok) return;
+      btnRemove.disabled = true;
+      try {
+        await api(`${API}/datasets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (state.datasetId === id) clearSelection('Dataset deleted');
+        await loadDatasets();
+        await refreshSamplesOffer();
+      } catch (err) {
+        alert(`Could not delete the dataset: ${err.message}`);
+      } finally {
+        btnRemove.disabled = false;
+      }
+    });
+  }
+
+  $$('[data-action="open-upload"]').forEach(btn => btn.addEventListener('click', () => openIngestModal()));
+  $$('[data-action="load-sample"]').forEach(btn => btn.addEventListener('click', () => {
+    openIngestModal({ sampleId: btn.dataset.sample || 'online_retail_ii' });
+  }));
 }
 
-function pickFile(f) {
-  uploadFile = f;
-  const label = $('#file-label');
-  if (label) label.textContent = `Selected: ${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
-  const btn = $('#btn-upload-submit');
-  if (btn) btn.disabled = false;
-}
-
-async function doUpload() {
-  if (!uploadFile) return;
-  const btn = $('#btn-upload-submit');
-  const status = $('#upload-status');
-
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Processing…';
-  status.innerHTML = '<p class="placeholder">Uploading, inferring schema, cleaning…</p>';
-
-  const fd = new FormData();
-  fd.append('file', uploadFile);
-
+async function refreshSamplesOffer() {
   try {
-    const json = await api(`${API}/datasets/universal-upload`, { method: 'POST', body: fd });
-
-    const rows = json.summary_metrics?.cleaned_rows ?? json.data_preview?.row_count ?? '—';
-    status.innerHTML = `<div class="banner" style="margin-top:.5rem">Dataset "${esc(json.dataset_id)}" cleaned — ${num(rows)} rows. Activating…</div>`;
-
-    if (json.dataset_id) {
-      await loadDatasets();
-      await activateDataset(json.dataset_id);
-    }
-
-    setTimeout(() => {
-      $('#modal-bg').classList.remove('open');
-      btn.disabled = false;
-      btn.textContent = 'Upload & Clean Dataset';
-      uploadFile = null;
-      $('#file-label').textContent = 'No file selected';
-      status.innerHTML = '';
-    }, 1200);
-
-  } catch (err) {
-    status.innerHTML = `<p style="color:#991b1b;font-size:.82rem;margin-top:.5rem">Error: ${esc(err.message)}</p>`;
-    btn.disabled = false;
-    btn.textContent = 'Upload & Clean Dataset';
+    const res = await api(`${API}/datasets/samples`);
+    state.samples = res.samples || [];
+  } catch (_) {
+    state.samples = [];
   }
+  const available = state.samples.find(s => s.available);
+  $$('[data-action="load-sample"]').forEach(btn => {
+    btn.hidden = !available;
+    if (available) {
+      btn.dataset.sample = available.sample_id;
+      btn.title = `${available.label} (${fmtBytes(available.size_bytes)})`;
+    }
+  });
+}
+
+function setNoDatasetState() {
+  const msg = 'Select or upload a dataset to see this analysis.';
+  const ids = ['#kpi-revenue', '#kpi-units', '#kpi-orders', '#kpi-aov', '#kpi-customers', '#kpi-products'];
+  ids.forEach(id => { const el = $(id); if (el) el.textContent = '—'; });
+  const dr = $('#date-range'); if (dr) dr.textContent = 'No dataset selected';
+  const rows = { '#tbody-trends': 5, '#tbody-products': 4, '#tbody-geo': 3, '#tbody-season': 3, '#tbody-rfm': 5, '#tbody-rules': 5 };
+  Object.entries(rows).forEach(([id, span]) => {
+    const tb = $(id);
+    if (tb) tb.innerHTML = `<tr><td colspan="${span}" class="center placeholder">${msg}</td></tr>`;
+  });
+  ['#customer-dist', '#rfm-grid', '#ml-container', '#bundles-list', '#rec-results'].forEach(id => {
+    const el = $(id); if (el) el.innerHTML = `<p class="placeholder" style="padding:.5rem">${msg}</p>`;
+  });
+  ['#basket-trans', '#basket-rules', '#basket-lift'].forEach(id => { const el = $(id); if (el) el.textContent = '—'; });
+  if (typeof renderAuditEmpty === 'function') renderAuditEmpty(msg);
+}
+
+function setLoadingState() {
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  ['#kpi-revenue', '#kpi-units', '#kpi-orders', '#kpi-aov', '#kpi-customers', '#kpi-products'].forEach(id => set(id, '…'));
+  set('#date-range', 'Updating analytics…');
+  const rows = {
+    '#tbody-trends': [5, 'Loading trends…'], '#tbody-products': [4, 'Loading products…'],
+    '#tbody-geo': [3, 'Loading geography…'], '#tbody-season': [3, 'Loading seasonality…'],
+    '#tbody-rfm': [5, 'Loading customer segments…'], '#tbody-rules': [5, 'Mining association rules…'],
+    '#tbody-olap-records': [4, 'Computing aggregations…'],
+  };
+  Object.entries(rows).forEach(([id, [span, text]]) => {
+    const tb = $(id);
+    if (tb) tb.innerHTML = `<tr><td colspan="${span}" class="center placeholder">${text}</td></tr>`;
+  });
+  const html = {
+    '#customer-dist': 'Analyzing customer distribution…', '#rfm-grid': 'Segmenting customers…',
+    '#ml-container': 'Evaluating repeat purchase ML models…', '#bundles-list': 'Analyzing co-purchased bundles…',
+    '#rec-results': 'Search above to find co-purchased companion items.',
+  };
+  Object.entries(html).forEach(([id, text]) => { const el = $(id); if (el) el.innerHTML = `<p class="placeholder" style="padding:.5rem">${text}</p>`; });
+  ['#basket-trans', '#basket-rules', '#basket-lift', '#olap-kpi-cells', '#olap-kpi-revenue'].forEach(id => set(id, '…'));
+  set('#olap-banner-status', 'Loading cube metadata…');
+  if (typeof renderAuditLoading === 'function') renderAuditLoading();
+}
+
+// Poll datasets that are loading in the background (e.g. the modal was closed mid-load).
+let backgroundPoll = null;
+function ensureBackgroundPoll() {
+  if (backgroundPoll) return;
+  backgroundPoll = setInterval(async () => {
+    const busy = state.datasets.some(d => d.status === 'processing');
+    if (!busy) { clearInterval(backgroundPoll); backgroundPoll = null; return; }
+    await loadDatasets();
+  }, 2000);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -360,13 +366,13 @@ async function loadEDA() {
 
   // 1. Overview KPIs
   try {
-    const kpi = await api(`${API}/analytics/eda/overview${query}`);
+    const kpi = await dsFetch(`${API}/analytics/eda/overview${query}`);
     const d = kpi.data;
     $('#kpi-revenue').textContent = money(d.total_revenue);
     $('#kpi-units').textContent = num(d.total_units_sold);
     $('#kpi-orders').textContent = num(d.total_transactions);
     $('#kpi-aov').textContent = money(d.average_order_value);
-    $('#kpi-customers').textContent = d.has_customer_tracking ? num(d.total_unique_customers) : 'POS / Guest';
+    $('#kpi-customers').textContent = d.has_customer_tracking ? num(d.total_unique_customers) : 'Not tracked';
     $('#kpi-products').textContent = num(d.total_unique_products);
 
     if (d.temporal_range?.available) {
@@ -380,14 +386,15 @@ async function loadEDA() {
     const badge = $('#data-badge');
     if (badge) {
       if (d.has_customer_tracking) {
-        badge.textContent = 'Cleaned & Validated';
+        badge.textContent = 'Loaded from warehouse';
         badge.className = 'badge badge-green';
       } else {
-        badge.textContent = 'POS Mode (Guest Fallback)';
+        badge.textContent = 'No customer IDs in this dataset';
         badge.className = 'badge badge-amber';
       }
     }
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('KPI error:', err);
     $('#kpi-revenue').textContent = '—';
     $('#date-range').textContent = 'Dataset loaded';
@@ -395,47 +402,52 @@ async function loadEDA() {
 
   // 2. Trends
   try {
-    const trends = await api(`${API}/analytics/eda/trends${query}`);
+    const trends = await dsFetch(`${API}/analytics/eda/trends${query}`);
     renderTrends(trends.data?.monthly_trends || []);
   } catch (err) {
+    if (isCancelled(err)) return;
     renderTrends([]);
   }
 
   // 3. Products
   try {
-    const prods = await api(`${API}/analytics/eda/products${qProd}`);
+    const prods = await dsFetch(`${API}/analytics/eda/products${qProd}`);
     const items = (prods.data?.top_products_by_revenue?.length)
       ? prods.data.top_products_by_revenue
       : (prods.data?.top_products_by_volume || []);
     renderProducts(items);
   } catch (err) {
+    if (isCancelled(err)) return;
     renderProducts([]);
   }
 
   // 4. Geography
   try {
-    const geo = await api(`${API}/analytics/eda/geography${qGeo}`);
+    const geo = await dsFetch(`${API}/analytics/eda/geography${qGeo}`);
     renderGeo(geo.data?.geography_breakdown || []);
   } catch (err) {
+    if (isCancelled(err)) return;
     renderGeo([]);
   }
 
   // 5. Seasonality
   try {
-    const season = await api(`${API}/analytics/eda/seasonality${query}`);
+    const season = await dsFetch(`${API}/analytics/eda/seasonality${query}`);
     $('#peak-day').textContent = season.data?.peak_shopping_day || '—';
     $('#peak-hour').textContent = season.data?.peak_shopping_hour || '—';
     renderSeason(season.data?.day_of_week_distribution || []);
   } catch (err) {
+    if (isCancelled(err)) return;
     renderSeason([]);
   }
 
   // 6. Customer distribution
   try {
-    const cust = await api(`${API}/analytics/eda/customer-distribution${query}`);
+    const cust = await dsFetch(`${API}/analytics/eda/customer-distribution${query}`);
     renderCustDist(cust.data || { available: false, reason: 'Distribution unavailable' });
   } catch (err) {
-    renderCustDist({ available: false, reason: 'Distribution unavailable' });
+    if (isCancelled(err)) return;
+    renderCustDist({ available: false, reason: err.message || 'Distribution unavailable' });
   }
 }
 
@@ -545,7 +557,7 @@ async function loadRFM() {
   if (!grid) return;
 
   try {
-    const json = await api(`${API}/analytics/rfm/segments${q({ k: 4 })}`);
+    const json = await dsFetch(`${API}/analytics/rfm/segments${q({ k: 4 })}`);
 
     if (!json.data?.is_supported) {
       grid.innerHTML = `<div class="warn-card" style="width:100%">
@@ -588,7 +600,9 @@ async function loadRFM() {
       </tr>`).join('');
     }
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('RFM error:', err);
+    grid.innerHTML = `<div class="warn-card" style="width:100%"><h3>Segmentation failed</h3><p>${esc(err.message)}</p></div>`;
   }
 }
 
@@ -601,7 +615,7 @@ async function loadML() {
   if (!el) return;
 
   try {
-    const json = await api(`${API}/analytics/repeat-purchase/train`, {
+    const json = await dsFetch(`${API}/analytics/repeat-purchase/train`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataset_id: state.datasetId, prediction_window_days: 30, random_state: 42 })
@@ -622,7 +636,7 @@ async function loadML() {
 
     el.innerHTML = `
       <div class="banner">
-        Temporal Split: Features up to <strong>${d.window_metadata.cutoff_date}</strong> · Forward 30-day repurchase rate: <strong>${d.window_metadata.repurchase_rate_pct}%</strong>
+        Temporal Split: Features up to <strong>${esc(d.window_metadata.cutoff_date)}</strong> · Forward 30-day repurchase rate: <strong>${d.window_metadata.repurchase_rate_pct}%</strong>
       </div>
 
       <div class="row">
@@ -645,7 +659,7 @@ async function loadML() {
             <thead><tr><th>Feature</th><th>Importance</th></tr></thead>
             <tbody>
               ${(d.feature_importance.random_forest_importances || []).slice(0, 5).map(f => `<tr>
-                <td><strong>${f.feature}</strong></td>
+                <td><strong>${esc(f.feature)}</strong></td>
                 <td><span class="badge badge-green">${f.importance_pct}%</span></td>
               </tr>`).join('')}
             </tbody>
@@ -655,7 +669,9 @@ async function loadML() {
       </div>
     `;
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('ML error:', err);
+    el.innerHTML = `<div class="warn-card"><h3>Repeat Purchase ML failed</h3><p>${esc(err.message)}</p></div>`;
   }
 }
 
@@ -663,12 +679,17 @@ async function loadML() {
 // MODULE: Market Basket (Phase 5)
 // ══════════════════════════════════════════════════════════════════════
 
+function basketThresholds() {
+  const s = parseFloat($('#inp-support')?.value) / 100 || 0.02;
+  const c = parseFloat($('#inp-confidence')?.value) / 100 || 0.30;
+  return [s, c];
+}
+
 function initBasket() {
   const mineBtn = $('#btn-mine');
   if (mineBtn) mineBtn.onclick = () => {
-    const s = parseFloat($('#inp-support')?.value) / 100 || 0.02;
-    const c = parseFloat($('#inp-confidence')?.value) / 100 || 0.30;
-    loadBasket(s, c);
+    if (!state.datasetId) return;
+    loadBasket(...basketThresholds());
   };
 
   const recBtn = $('#btn-rec');
@@ -677,11 +698,11 @@ function initBasket() {
 
 async function loadBasket(minSup = 0.02, minConf = 0.30) {
   const tb = $('#tbody-rules');
-  if (!tb) return;
+  if (!tb || !state.datasetId) return;
   tb.innerHTML = '<tr><td colspan="5" class="center placeholder">Mining with Apriori…</td></tr>';
 
   try {
-    const json = await api(`${API}/analytics/basket/mine`, {
+    const json = await dsFetch(`${API}/analytics/basket/mine`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataset_id: state.datasetId, min_support: minSup, min_confidence: minConf, min_lift: 1.0, sample_size: 15000 })
@@ -725,6 +746,7 @@ async function loadBasket(minSup = 0.02, minConf = 0.30) {
       `).join('');
     }
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('Basket error:', err);
     $('#basket-trans').textContent = '—';
     $('#basket-rules').textContent = '0';
@@ -740,12 +762,11 @@ async function searchRec() {
   const div = $('#rec-results');
   if (!input || !div) return;
   const query = input.value.trim();
-  if (!query) return;
+  if (!query || !state.datasetId) return;
 
   div.innerHTML = '<p class="placeholder">Searching…</p>';
   try {
-    const dsQ = state.datasetId ? `&dataset_id=${state.datasetId}` : '';
-    const json = await api(`${API}/analytics/basket/recommend?product_query=${encodeURIComponent(query)}&top_n=5${dsQ}`);
+    const json = await dsFetch(`${API}/analytics/basket/recommend${q({ product_query: query, top_n: 5 })}`);
     const recs = json.data.recommendations || [];
 
     if (!recs.length) {
@@ -766,7 +787,9 @@ async function searchRec() {
       </div>
     `).join('');
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('Rec error:', err);
+    div.innerHTML = `<p class="placeholder">Recommendation search failed: ${esc(err.message)}</p>`;
   }
 }
 
@@ -799,7 +822,7 @@ let olapTween = null; // { startTime, duration, updateFn, onComplete }
 
 // ── OLAP State (Single Source of Truth) ──────────────────────────────
 const OLAP_INITIAL_STATE = {
-  dataset_id: 'online_retail_ii',
+  dataset_id: null,
   levels: { time: 'year', geo: 'country', product: 'product' },
   filters: { time: [], geo: [], product: [], customers: [], exclude_service_codes: false },
   focus: { kind: 'none', axis: null, value: null, members: [], axes: {} },
@@ -835,7 +858,7 @@ function olapUndo() {
 
 function olapReset() {
   olapPushState();
-  const currentDs = olapState.dataset_id || state.datasetId || 'online_retail_ii';
+  const currentDs = state.datasetId;
   olapState = JSON.parse(JSON.stringify(OLAP_INITIAL_STATE));
   olapState.dataset_id = currentDs;
 
@@ -908,11 +931,11 @@ function updateBreadcrumb() {
   parts.push(`Product: <strong>${formatLevelName('product', olapState.levels.product)}</strong>`);
 
   if (olapState.focus.kind === 'slice') {
-    parts.push(`[Slice: ${formatAxisName(olapState.focus.axis)} = ${olapState.focus.value}]`);
+    parts.push(`[Slice: ${esc(formatAxisName(olapState.focus.axis))} = ${esc(olapState.focus.value)}]`);
   } else if (olapState.focus.kind === 'dice') {
     parts.push(`[Dice: Multi-Axis Sub-Cube]`);
   } else if (olapState.focus.kind === 'drilldown') {
-    parts.push(`[Drill-Down: ${olapState.focus.value}]`);
+    parts.push(`[Drill-Down: ${esc(olapState.focus.value)}]`);
   } else if (olapState.showTotals) {
     parts.push(`[CUBE: Subtotals & Grand Total Active]`);
   }
@@ -1015,6 +1038,9 @@ function getLitColor(intensity) {
 // ── Query Execution & UI Refresh ─────────────────────────────────────
 
 async function olapRefresh(operation = null, opParams = null) {
+  if (!state.datasetId) return;
+  olapState.dataset_id = state.datasetId;
+  const gen = state.generation;
   const overlay = $('#olap-loading-overlay');
   if (overlay) overlay.style.display = 'flex';
 
@@ -1042,11 +1068,11 @@ async function olapRefresh(operation = null, opParams = null) {
       signal: olapAbortCtrl.signal,
     });
 
-    if (thisReqId !== olapRequestId) return;
+    if (thisReqId !== olapRequestId || gen !== state.generation) return;
 
     olapLastResponse = res;
     if (res.state) {
-      olapState = res.state;
+      olapState = { ...res.state, hideContext: olapState.hideContext };
       olapSyncControlsFromState();
     }
 
@@ -1061,11 +1087,12 @@ async function olapRefresh(operation = null, opParams = null) {
       pill.className = 'badge badge-green';
     }
   } catch (err) {
-    if (err.name === 'AbortError') return;
+    if (isCancelled(err)) return;
     console.error('OLAP Query failed:', err);
     if (pill) {
       pill.textContent = 'Error';
-      pill.className = 'badge badge-rose';
+      pill.className = 'badge badge-red';
+      pill.title = err.message || '';
     }
   } finally {
     if (overlay) overlay.style.display = 'none';
@@ -1174,11 +1201,11 @@ function renderInfoPanel(res) {
     } else if (op === 'drilldown') {
       msg = `<strong>DRILL-DOWN:</strong> Descended to detail. Drilled member's children stay lit; context dimmed.`;
     } else if (op === 'slice') {
-      msg = `<strong>SLICE:</strong> Fixed dimension <em>${formatAxisName(olapState.focus.axis)} = ${olapState.focus.value}</em>. Extracted 2D coordinate plane.`;
+      msg = `<strong>SLICE:</strong> Fixed dimension <em>${esc(formatAxisName(olapState.focus.axis))} = ${esc(olapState.focus.value)}</em>. Extracted 2D coordinate plane.`;
     } else if (op === 'dice') {
       msg = `<strong>DICE:</strong> Multi-axis range filter applied. Bounded sub-cube highlighted with crisp edge frame.`;
     } else if (op === 'pivot') {
-      msg = `<strong>PIVOT:</strong> Reordered axis sequence to [${(olapState.axisOrder || []).join(' → ')}]. Zero data change.`;
+      msg = `<strong>PIVOT:</strong> Reordered axis sequence to [${esc((olapState.axisOrder || []).join(' → '))}]. Zero data change.`;
     } else if (olapState.showTotals) {
       msg = `<strong>CUBE / GROUPING SETS:</strong> All marginal subtotals and corner grand total computed via ANSI SQL.`;
     }
@@ -1293,10 +1320,12 @@ function handleResize() {
 }
 
 function startAnimationLoop() {
-  if (olapIsAnimating) return;
+  const pane = document.getElementById('pane-olap');
+  if (olapIsAnimating || !pane || !pane.classList.contains('active')) return;
   olapIsAnimating = true;
 
   function renderLoop() {
+    if (!olapIsAnimating) return;
     olapAnimId = requestAnimationFrame(renderLoop);
     const delta = olapClock ? Math.min(olapClock.getDelta(), 0.1) : 0.016;
 
@@ -1692,15 +1721,15 @@ function populateSliceValues() {
   sel.innerHTML = '';
   if (axis === 'time') {
     (olapFilterOptions.years || []).forEach(y => {
-      sel.innerHTML += `<option value="${y}">${y}</option>`;
+      sel.innerHTML += `<option value="${esc(y)}">${esc(y)}</option>`;
     });
   } else if (axis === 'geo') {
     (olapFilterOptions.countries || []).slice(0, 30).forEach(c => {
-      sel.innerHTML += `<option value="${c}">${c}</option>`;
+      sel.innerHTML += `<option value="${esc(c)}">${esc(c)}</option>`;
     });
   } else {
     (olapFilterOptions.top_products || []).slice(0, 30).forEach(p => {
-      sel.innerHTML += `<option value="${p.stock_code}">${p.stock_code} — ${p.description.slice(0, 18)}</option>`;
+      sel.innerHTML += `<option value="${esc(p.stock_code)}">${esc(p.stock_code)} — ${esc((p.description || '').slice(0, 18))}</option>`;
     });
   }
 }
@@ -1712,22 +1741,23 @@ function populateDiceOptions() {
   const sp = $('#olap-dice-products');
 
   if (sy) {
-    sy.innerHTML = (olapFilterOptions.years || []).map(y => `<option value="${y}">${y}</option>`).join('');
+    sy.innerHTML = (olapFilterOptions.years || []).map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('');
   }
   if (sc) {
-    sc.innerHTML = (olapFilterOptions.countries || []).slice(0, 25).map(c => `<option value="${c}">${c}</option>`).join('');
+    sc.innerHTML = (olapFilterOptions.countries || []).slice(0, 25).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
   }
   if (sp) {
     sp.innerHTML = (olapFilterOptions.top_products || []).slice(0, 25).map(p =>
-      `<option value="${p.stock_code}">${p.stock_code} · ${p.description.slice(0, 15)}</option>`
+      `<option value="${esc(p.stock_code)}">${esc(p.stock_code)} · ${esc((p.description || '').slice(0, 15))}</option>`
     ).join('');
   }
 }
 
 async function loadOlapFilters() {
   try {
-    const dsId = olapState.dataset_id || state.datasetId || 'online_retail_ii';
-    const res = await api(`${API}/olap/filters?dataset_id=${encodeURIComponent(dsId)}`);
+    const dsId = state.datasetId;
+    if (!dsId) return;
+    const res = await dsFetch(`${API}/olap/filters?dataset_id=${encodeURIComponent(dsId)}`);
     olapFilterOptions = res;
 
     const timeGrainSel = $('#olap-sel-time-level');
@@ -1746,148 +1776,11 @@ async function loadOlapFilters() {
     const ddMember = $('#olap-drilldown-member');
     if (ddMember && res.years) {
       ddMember.innerHTML = '<option value="">Select Year…</option>' +
-        res.years.map(y => `<option value="${y}">${y}</option>`).join('');
+        res.years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('');
     }
   } catch (err) {
+    if (isCancelled(err)) return;
     console.error('Failed to load OLAP filters:', err);
-  }
-}
-
-// ── CSV Upload & 50-Line Preview Engine ──────────────────────────────
-
-function initOlapCSVUpload() {
-  const openBtn = $('#olap-btn-open-upload');
-  const emptyUploadBtn = $('#olap-btn-empty-upload');
-  const modal = $('#modal-olap-upload');
-  const closeBtn = $('#olap-modal-close');
-  const cancelBtn = $('#olap-btn-cancel-upload');
-  const dropZone = $('#olap-drop-zone');
-  const filePicker = $('#olap-file-picker');
-  const buildBtn = $('#olap-btn-build-warehouse');
-
-  let selectedFile = null;
-
-  function openModal() {
-    if (modal) modal.style.display = 'flex';
-  }
-  function closeModal() {
-    if (modal) modal.style.display = 'none';
-    selectedFile = null;
-    $('#olap-upload-preview-section').style.display = 'none';
-    $('#olap-val-summary-card').style.display = 'none';
-    $('#olap-upload-progress-wrap').style.display = 'none';
-  }
-
-  if (openBtn) openBtn.onclick = openModal;
-  if (emptyUploadBtn) emptyUploadBtn.onclick = openModal;
-  if (closeBtn) closeBtn.onclick = closeModal;
-  if (cancelBtn) cancelBtn.onclick = closeModal;
-
-  if (dropZone && filePicker) {
-    dropZone.onclick = () => filePicker.click();
-    dropZone.ondragover = (e) => { e.preventDefault(); dropZone.style.background = '#f0fdf4'; };
-    dropZone.ondragleave = () => { dropZone.style.background = 'var(--slate-50)'; };
-    dropZone.ondrop = (e) => {
-      e.preventDefault();
-      dropZone.style.background = 'var(--slate-50)';
-      if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
-    };
-    filePicker.onchange = () => {
-      if (filePicker.files.length > 0) handleFile(filePicker.files[0]);
-    };
-  }
-
-  function handleFile(file) {
-    if (!file.name.toLowerCase().endsWith('.csv')) {
-      alert('Please select a valid CSV file.');
-      return;
-    }
-    selectedFile = file;
-    $('#olap-preview-filename').textContent = `${file.name} (${num(file.size)} bytes)`;
-
-    const reader = new FileReader();
-    const slice = file.slice(0, 65536);
-    reader.onload = (e) => {
-      const text = e.target.result;
-      const lines = text.split(/\r\n|\n/).filter(l => l.trim()).slice(0, 51);
-      if (lines.length > 0) {
-        const header = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-        const rows = lines.slice(1).map(l => l.split(',').map(c => c.trim().replace(/^"|"$/g, '')));
-
-        const previewTable = $('#olap-preview-table');
-        if (previewTable) {
-          previewTable.innerHTML = `
-            <thead><tr>${header.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-            <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
-          `;
-        }
-        $('#olap-upload-preview-section').style.display = 'block';
-      }
-    };
-    reader.readAsText(slice);
-  }
-
-  if (buildBtn) {
-    buildBtn.onclick = async () => {
-      if (!selectedFile) return;
-
-      const progressWrap = $('#olap-upload-progress-wrap');
-      const progressBar = $('#olap-progress-bar');
-      const progressStatus = $('#olap-progress-status');
-      const progressPct = $('#olap-progress-pct');
-      const valCard = $('#olap-val-summary-card');
-
-      if (progressWrap) progressWrap.style.display = 'block';
-      if (progressBar) progressBar.style.width = '30%';
-      if (progressPct) progressPct.textContent = '30%';
-      if (progressStatus) progressStatus.textContent = 'Streaming CSV to server…';
-
-      try {
-        const formData = new FormData();
-        formData.append('file', selectedFile);
-        formData.append('dataset_name', selectedFile.name);
-        formData.append('apply_cleaning_rules', $('#olap-chk-apply-cleaning')?.checked ? 'true' : 'false');
-        formData.append('set_as_active', 'true');
-
-        if (progressBar) progressBar.style.width = '65%';
-        if (progressPct) progressPct.textContent = '65%';
-        if (progressStatus) progressStatus.textContent = 'Building DuckDB Star Schema & Surrogate Keys…';
-
-        const res = await api(`${API}/olap/upload-csv`, {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (progressBar) progressBar.style.width = '100%';
-        if (progressPct) progressPct.textContent = '100%';
-        if (progressStatus) progressStatus.textContent = 'Warehouse Ready!';
-
-        const vr = res.validation_report;
-        if (valCard && vr) {
-          valCard.style.display = 'block';
-          $('#val-rows-loaded').textContent = num(vr.rows_loaded);
-          $('#val-invoices').textContent = num(vr.metrics.invoices_count);
-          $('#val-revenue').textContent = `£${vr.metrics.total_revenue}`;
-          $('#val-countries').textContent = num(vr.metrics.countries_count);
-          $('#val-products').textContent = num(vr.metrics.products_count);
-          $('#val-customers').textContent = num(vr.metrics.customers_count);
-
-          const w = vr.data_quality_warnings || {};
-          $('#val-warnings').textContent = `Quality Audit: ${num(w.cancellations)} cancellations, ${num(w.non_positive_quantity)} non-pos qty, ${num(w.missing_customer_id)} missing customer IDs.`;
-        }
-
-        olapState.dataset_id = res.dataset_id;
-        state.datasetId = res.dataset_id;
-        await loadDatasets();
-        await loadOlapFilters();
-        await olapRefresh();
-
-        setTimeout(() => closeModal(), 1800);
-      } catch (err) {
-        alert(`Warehouse build error: ${err.message}`);
-        if (progressStatus) progressStatus.textContent = 'Build failed.';
-      }
-    };
   }
 }
 
@@ -2035,133 +1928,55 @@ function initOLAP() {
     };
   }
 
-  initOlapCSVUpload();
 }
 
 async function loadCubeConfig() {
+  if (!state.datasetId) return;
   await loadOlapFilters();
   await olapRefresh();
 }
 
-async function load3DCube() {
-  // Handled by olapRefresh()
-}
-
-async function loadOlapAnalytics() {
-  // Handled by olapRefresh()
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// MODULE: Data Quality & Preprocessing Audit (Phase 3)
-// ══════════════════════════════════════════════════════════════════════
-
-async function loadAudit() {
-  const tbodyOverview = $('#tbody-audit-overview');
-  const tbodySteps = $('#tbody-audit-steps');
-  if (!tbodyOverview && !tbodySteps) return;
-
-  try {
-    const params = state.datasetId ? { dataset_id: state.datasetId } : {};
-    const res = await api(`${API}/preprocessing/audit${q(params)}`);
-
-    if ($('#audit-dataset-name')) {
-      $('#audit-dataset-name').textContent = res.dataset_name || res.dataset_id || 'Active Dataset';
-    }
-
-    const kpis = res.kpis || {};
-    if ($('#audit-kpi-raw')) $('#audit-kpi-raw').textContent = num(kpis.raw_records);
-    if ($('#audit-kpi-clean')) $('#audit-kpi-clean').textContent = num(kpis.cleaned_records);
-    if ($('#audit-kpi-removed')) $('#audit-kpi-removed').textContent = num(kpis.removed_records);
-    if ($('#audit-kpi-retention')) $('#audit-kpi-retention').textContent = `${kpis.retention_rate_pct || 100}%`;
-
-    const retentionPct = Math.min(Math.max(kpis.retention_rate_pct || 0, 0), 100);
-    if ($('#audit-progress-bar')) $('#audit-progress-bar').style.width = `${retentionPct}%`;
-    if ($('#audit-retention-text')) $('#audit-retention-text').textContent = `${retentionPct}% Retained (${num(kpis.removed_records)} pruned)`;
-
-    // Quality stats
-    const qImp = res.quality_improvements || {};
-    if ($('#audit-missing-stat')) $('#audit-missing-stat').textContent = `${qImp.missing_value_reduction_pct || 100}% Handled`;
-    if ($('#audit-dup-stat')) $('#audit-dup-stat').textContent = `${qImp.duplicate_reduction_pct || 100}% Deduplicated`;
-    if ($('#audit-invalid-stat')) $('#audit-invalid-stat').textContent = `${qImp.invalid_record_reduction_pct || 100}% Pruned`;
-    if ($('#audit-outlier-stat')) $('#audit-outlier-stat').textContent = qImp.outlier_retention_policy || 'Non-destructive IQR';
-
-    // Overview table
-    const ov = res.overview || {};
-    const metricLabels = {
-      total_records: 'Total Records',
-      total_columns: 'Total Columns / Dimensions',
-      missing_values: 'Missing Values / Imputations',
-      duplicate_records: 'Duplicate Records',
-      invalid_records: 'Invalid Records (Cancels/Prices/Qty)',
-      unique_customers: 'Unique Customers',
-      unique_products: 'Unique Products / SKUs',
-      date_range: 'Temporal Date Range'
-    };
-
-    if (tbodyOverview) {
-      tbodyOverview.innerHTML = Object.entries(ov).map(([key, val]) => {
-        const label = metricLabels[key] || key.replace(/_/g, ' ');
-        const beforeVal = typeof val.before === 'number' ? num(val.before) : (val.before ?? 'N/A');
-        const afterVal = typeof val.after === 'number' ? num(val.after) : (val.after ?? 'N/A');
-        const changeVal = val.change ?? 'Verified';
-        return `
-          <tr>
-            <td style="font-weight:600">${esc(label)}</td>
-            <td>${esc(String(beforeVal))}</td>
-            <td style="font-weight:600;color:var(--emerald-700)">${esc(String(afterVal))}</td>
-            <td><span class="badge badge-green">${esc(String(changeVal))}</span></td>
-          </tr>
-        `;
-      }).join('');
-    }
-
-    // Transformation breakdown table
-    const steps = res.transformation_steps || [];
-    if ($('#audit-steps-badge')) $('#audit-steps-badge').textContent = `${steps.length} Pipeline Steps`;
-
-    if (tbodySteps) {
-      tbodySteps.innerHTML = steps.map(s => `
-        <tr>
-          <td style="font-weight:700;color:var(--emerald-800)">#${s.step}</td>
-          <td style="font-weight:600">${esc(s.operation)}</td>
-          <td>${num(s.rows_before)}</td>
-          <td>${s.rows_removed > 0 ? `<span class="badge badge-amber">-${num(s.rows_removed)}</span>` : '<span class="badge badge-slate">0</span>'}</td>
-          <td style="font-weight:600;color:var(--emerald-700)">${num(s.rows_after)}</td>
-          <td style="font-size:.78rem;color:var(--text-secondary)">${esc(s.impact)}</td>
-        </tr>
-      `).join('');
-    }
-  } catch (err) {
-    console.error('loadAudit error:', err);
-    if (tbodyOverview) tbodyOverview.innerHTML = `<tr><td colspan="4" class="center placeholder" style="color:var(--rose-600)">Audit report error: ${esc(err.message)}</td></tr>`;
-    if (tbodySteps) tbodySteps.innerHTML = `<tr><td colspan="6" class="center placeholder" style="color:var(--rose-600)">Failed to load transformation log.</td></tr>`;
-  }
-}
 
 // ══════════════════════════════════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════════════════════════════════
 
 async function refreshAll() {
+  if (!state.datasetId) { setNoDatasetState(); return; }
   await Promise.allSettled([
     loadEDA(),
     loadAudit(),
     loadRFM(),
     loadML(),
-    loadBasket(),
+    loadBasket(...basketThresholds()),
     loadCubeConfig(),
-    load3DCube(),
-    loadOlapAnalytics()
   ]);
+}
+
+async function initApp() {
+  try {
+    state.config = await api(`${API}/datasets/config`);
+  } catch (err) {
+    console.error('Could not load ingestion configuration:', err);
+  }
+  await Promise.all([loadDatasets(), refreshSamplesOffer()]);
+  let stored = null;
+  try { stored = localStorage.getItem(SELECTED_DATASET_KEY); } catch (_) { stored = null; }
+  const ds = stored ? findDataset(stored) : null;
+  if (ds && ds.selectable) {
+    await selectDataset(ds.dataset_id);
+  } else {
+    clearSelection(stored && !ds ? 'The previously selected dataset was deleted' : 'No dataset selected');
+  }
+  if (state.datasets.some(d => d.status === 'processing')) ensureBackgroundPoll();
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
   initTabs();
-  initUpload();
   initDatasetControls();
+  initIngestModal();
+  initAudit();
   initBasket();
   initOLAP();
-  await loadDatasets();
-  await refreshAll();
+  await initApp();
 });
-

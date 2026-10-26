@@ -1,18 +1,49 @@
 """
 Centralized Configuration for Smart Retail Intelligence Engine.
-Loads settings from environment variables or defaults using dotenv and Pydantic.
+Loads settings from environment variables (optionally via a local .env file).
+
+All filesystem paths are resolved to absolute paths against PROJECT_ROOT unless an
+absolute path is supplied. Every limit used by the ingestion system is configurable
+through environment variables so deployments can tune them without code changes.
 """
 
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 import os
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-# Load .env if present
+# Load .env if present (never overrides variables already set in the environment)
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env_path(name: str, default: str) -> Path:
+    """Resolve a path setting from the environment relative to PROJECT_ROOT."""
+    raw = Path(os.getenv(name, default))
+    return raw if raw.is_absolute() else (PROJECT_ROOT / raw).resolve()
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 class Settings(BaseModel):
@@ -21,20 +52,47 @@ class Settings(BaseModel):
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
     API_V1_STR: str = os.getenv("API_V1_STR", "/api")
     HOST: str = os.getenv("HOST", "127.0.0.1")
-    PORT: int = int(os.getenv("PORT", "8000"))
+    PORT: int = _env_int("PORT", 8000)
 
-    # Paths - always resolved to absolute paths against PROJECT_ROOT
+    # ── Paths (absolute) ────────────────────────────────────────────────────
     PROJECT_ROOT: Path = PROJECT_ROOT
-    DATA_RAW_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_RAW_DIR", "data/raw"))).resolve() if not Path(os.getenv("DATA_RAW_DIR", "data/raw")).is_absolute() else Path(os.getenv("DATA_RAW_DIR", "data/raw"))
-    DATA_PROCESSED_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_PROCESSED_DIR", "data/processed"))).resolve() if not Path(os.getenv("DATA_PROCESSED_DIR", "data/processed")).is_absolute() else Path(os.getenv("DATA_PROCESSED_DIR", "data/processed"))
-    DATA_WAREHOUSE_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse"))).resolve() if not Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse")).is_absolute() else Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse"))
-    OUTPUTS_DIR: Path = (PROJECT_ROOT / Path(os.getenv("OUTPUTS_DIR", "outputs"))).resolve() if not Path(os.getenv("OUTPUTS_DIR", "outputs")).is_absolute() else Path(os.getenv("OUTPUTS_DIR", "outputs"))
-    PROFILING_DIR: Path = (PROJECT_ROOT / Path(os.getenv("PROFILING_DIR", "outputs/profiling"))).resolve() if not Path(os.getenv("PROFILING_DIR", "outputs/profiling")).is_absolute() else Path(os.getenv("PROFILING_DIR", "outputs/profiling"))
-    PREPROCESSING_DIR: Path = (PROJECT_ROOT / Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing"))).resolve() if not Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing")).is_absolute() else Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing"))
+    DATA_RAW_DIR: Path = _env_path("DATA_RAW_DIR", "data/raw")
+    DATA_PROCESSED_DIR: Path = _env_path("DATA_PROCESSED_DIR", "data/processed")
+    DATA_WAREHOUSE_DIR: Path = _env_path("DATA_WAREHOUSE_DIR", "data/warehouse")
+    OUTPUTS_DIR: Path = _env_path("OUTPUTS_DIR", "outputs")
+    PROFILING_DIR: Path = _env_path("PROFILING_DIR", "outputs/profiling")
+    PREPROCESSING_DIR: Path = _env_path("PREPROCESSING_DIR", "outputs/preprocessing")
 
-    # Processed artifact paths
+    # Uploaded datasets: one isolated directory per generated dataset ID
+    # (raw upload + versioned DuckDB star-schema warehouses).
+    DATASETS_DIR: Path = _env_path("DATASETS_DIR", "data/datasets")
+    # Persistent dataset registry (SQLite, transactional).
+    REGISTRY_DB_PATH: Path = _env_path("REGISTRY_DB_PATH", "data/registry.sqlite3")
+    MIGRATIONS_DIR: Path = PROJECT_ROOT / "migrations"
+
+    # Bundled sample CSV that a user may load *explicitly* (never a silent fallback).
+    SAMPLE_ONLINE_RETAIL_CSV: Path = _env_path(
+        "SAMPLE_ONLINE_RETAIL_CSV", "data/processed/online_retail_cleaned.csv"
+    )
+
+    # Legacy artifact paths (offline benchmark preparation via src/preprocessing/pipeline.py).
     CLEANED_DATA_FILE: Path = PROJECT_ROOT / "data" / "processed" / "online_retail_cleaned.csv"
     BASKET_DATA_FILE: Path = PROJECT_ROOT / "data" / "processed" / "online_retail_basket_input.csv"
+
+    # ── Ingestion limits & tuning ───────────────────────────────────────────
+    MAX_UPLOAD_BYTES: int = _env_int("MAX_UPLOAD_MB", 512) * 1024 * 1024
+    MAX_DATASETS: int = _env_int("MAX_DATASETS", 25)
+    MAX_REQUEST_BODY_BYTES: int = _env_int("MAX_REQUEST_BODY_KB", 1024) * 1024
+    CSV_MAX_COLUMNS: int = _env_int("CSV_MAX_COLUMNS", 512)
+    CSV_MAX_FIELD_BYTES: int = _env_int("CSV_MAX_FIELD_KB", 1024) * 1024
+    INSPECT_SAMPLE_BYTES: int = _env_int("INSPECT_SAMPLE_KB", 2048) * 1024
+    INSPECT_SAMPLE_ROWS: int = _env_int("INSPECT_SAMPLE_ROWS", 5000)
+    INGEST_CHUNK_ROWS: int = _env_int("INGEST_CHUNK_ROWS", 50000)
+    INGEST_WORKERS: int = max(1, _env_int("INGEST_WORKERS", 1))
+    DUCKDB_MEMORY_LIMIT: str = os.getenv("DUCKDB_MEMORY_LIMIT", "2GB")
+    DUCKDB_THREADS: int = max(1, _env_int("DUCKDB_THREADS", 4))
+    REVENUE_TOLERANCE: float = _env_float("REVENUE_TOLERANCE", 0.01)
+    ANALYTICS_CACHE_ENTRIES: int = max(0, _env_int("ANALYTICS_CACHE_ENTRIES", 2))
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
@@ -44,7 +102,10 @@ class Settings(BaseModel):
         "http://127.0.0.1:8000",
     ]
 
-    # Database — Supabase API (Phase 6)
+    # ── Optional cloud export (Supabase / PostgreSQL) ───────────────────────
+    # DuckDB is the single source of truth. The Supabase path is an optional,
+    # unverified export target; write operations are disabled unless opted in.
+    ENABLE_CLOUD_EXPORT: bool = _env_bool("ENABLE_CLOUD_EXPORT", False)
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/retail_dw"
     )
@@ -52,8 +113,8 @@ class Settings(BaseModel):
     SUPABASE_KEY: str = os.getenv("SUPABASE_KEY", "")
     SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
-    # Phase 6: ETL / Star-Schema Warehouse Settings
-    ETL_BATCH_SIZE: int = int(os.getenv("ETL_BATCH_SIZE", "500"))
+    # Phase 6: ETL / Star-Schema Warehouse Settings (cloud export)
+    ETL_BATCH_SIZE: int = _env_int("ETL_BATCH_SIZE", 500)
     WAREHOUSE_SCHEMA: str = os.getenv("WAREHOUSE_SCHEMA", "public")
 
 
@@ -66,6 +127,8 @@ for directory in [
     settings.OUTPUTS_DIR,
     settings.PROFILING_DIR,
     settings.PREPROCESSING_DIR,
+    settings.DATASETS_DIR,
+    settings.REGISTRY_DB_PATH.parent,
 ]:
     directory.mkdir(parents=True, exist_ok=True)
 

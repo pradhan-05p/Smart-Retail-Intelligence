@@ -172,29 +172,16 @@ def test_api_health(client: TestClient):
     assert "timestamp" in data
 
 
-def test_api_available_datasets(client: TestClient):
-    response = client.get("/api/datasets/available")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total_datasets"] >= 2
-    filenames = [d["name"] for d in data["datasets"]]
-    assert "online_retail_II.xlsx" in filenames
-    assert "online_retail_cleaned.csv" in filenames
-
-
-def test_api_post_profile_sample(client: TestClient):
-    payload = {
-        "file_path": "data/processed/online_retail_cleaned.csv",
-        "sample_size": 1000,
-        "save_report": True,
-    }
-    response = client.post("/api/datasets/profile", json=payload)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["quality_metrics"]["total_rows"] == 1000
-    assert "schema_mapping" in data
-    assert "suitability_assessments" in data
-    assert "readable_summary" in data
+def test_server_path_endpoints_were_removed(client: TestClient):
+    """Endpoints that listed server files or read arbitrary server paths no longer exist."""
+    # "available" is now just an (invalid) dataset id for GET /api/datasets/{dataset_id}.
+    listing = client.get("/api/datasets/available")
+    assert listing.status_code == 400
+    assert listing.json()["code"] == "invalid_dataset_id"
+    payload = {"file_path": "data/processed/online_retail_cleaned.csv", "sample_size": 1000}
+    profile = client.post("/api/datasets/profile", json=payload)
+    assert profile.status_code in (404, 405)
+    assert "online_retail_cleaned" not in profile.text
 
 
 def test_api_post_profile_upload(client: TestClient, sample_retail_df):
@@ -217,19 +204,20 @@ def test_api_get_latest_profile(client: TestClient):
     assert "suitability_assessments" in data
 
 
-def test_api_profile_nonexistent_file(client: TestClient):
-    payload = {"file_path": "data/non_existent_dataset.csv"}
-    response = client.post("/api/datasets/profile", json=payload)
-    assert response.status_code == 404
+def test_profile_upload_rejects_unsupported_format(client: TestClient):
+    files = {"file": ("notes.txt", io.BytesIO(b"a,b\n1,2\n"), "text/plain")}
+    response = client.post("/api/datasets/profile/upload", files=files)
+    assert response.status_code == 400
 
 
 # ===========================================================================
-# 6. Real Repository Dataset Profiling Integrity Tests
+# 6. Real Repository Dataset Profiling Integrity Tests (read-only, skipped if absent)
 # ===========================================================================
 
 def test_real_cleaned_csv_profiling(profiler: DatasetProfiler):
-    cleaned_path = settings.DATA_PROCESSED_DIR / "online_retail_cleaned.csv"
-    assert cleaned_path.exists(), "online_retail_cleaned.csv must be present"
+    cleaned_path = settings.CLEANED_DATA_FILE
+    if not cleaned_path.exists():
+        pytest.skip("online_retail_cleaned.csv is not present")
 
     # Profile full cleaned dataset
     report = profiler.profile_dataset(cleaned_path, sample_size=None, save_report=True)
@@ -250,8 +238,9 @@ def test_real_cleaned_csv_profiling(profiler: DatasetProfiler):
 
 
 def test_real_raw_excel_profiling_sample(profiler: DatasetProfiler):
-    raw_path = settings.DATA_RAW_DIR / "online_retail_II.xlsx"
-    assert raw_path.exists(), "online_retail_II.xlsx must be present"
+    raw_path = settings.PROJECT_ROOT / "data" / "raw" / "online_retail_II.xlsx"
+    if not raw_path.exists():
+        pytest.skip("online_retail_II.xlsx is not present")
 
     # Profile first sheet sample (10,000 rows)
     report = profiler.profile_dataset(

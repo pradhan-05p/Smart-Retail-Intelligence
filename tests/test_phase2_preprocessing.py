@@ -1,7 +1,9 @@
 """
-Phase 2 Automated Test Suite: Data Preprocessing, Validation, and Multi-Dataset Ingestion.
-Tests 11-step cleaning, IQR outlier analysis, market basket input preparation,
-pre-flight suitability checking on arbitrary uploaded CSVs, and OLAP readiness.
+Phase 2 tests for the offline reference cleaning pipeline (src/preprocessing/pipeline.py).
+
+The application ingests data through src/ingestion; its upload, registry and audit
+behaviour is tested in tests/test_ingestion_*.py. This file keeps the unit tests of the
+pandas reference implementation that produced the bundled benchmark CSV.
 """
 
 import io
@@ -11,7 +13,6 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from src.preprocessing.pipeline import PreprocessingPipeline
-from src.preprocessing.dataset_registry import DatasetRegistry, sanitize_dataset_id
 from src.config import settings
 
 
@@ -189,97 +190,6 @@ def test_pipeline_rejects_unsuitable_non_retail_file(pipeline, tmp_path):
     assert "missing critical transaction fields" in res["message"]
 
 
-# ===========================================================================
-# 3. Dynamic Upload Ingestion of ANY CSV File via API
-# ===========================================================================
-
-def test_api_upload_and_preprocess_any_csv(client: TestClient):
-    """
-    Simulates uploading an arbitrary CSV with non-standard column names
-    (BillNo, SKU, ItemName, Qty, BillDate, ItemPrice, CustID, Location).
-    Tests that it dynamically inspects, maps, cleans, and activates for OLAP!
-    """
-    csv_content = (
-        "BillNo,SKU,ItemName,Qty,BillDate,ItemPrice,CustID,Location\n"
-        "B001,SKU_100,Premium Tea,5,2023-01-15 10:30:00,4.50,CUST_99,USA\n"
-        "B001,SKU_101,Coffee Mug,2,2023-01-15 10:30:00,8.00,CUST_99,USA\n"
-        "CB002,SKU_100,Premium Tea,-1,2023-01-15 11:00:00,4.50,CUST_99,USA\n"  # Cancelled (CB prefix)
-        "B003,SKU_102,Notebook,10,2023-01-16 14:00:00,3.25,CUST_88,Canada\n"
-        "B004,SKU_103,Pen Set,-2,2023-01-17 12:00:00,5.00,CUST_77,Canada\n"   # Negative quantity
-    ).encode("utf-8")
-
-    files = {"file": ("custom_store_transactions.csv", io.BytesIO(csv_content), "text/csv")}
-    response = client.post("/api/preprocessing/upload", files=files)
-
-    assert response.status_code == 200
-    data = response.json()
-
-    assert data["can_be_analyzed"] is True
-    assert data["status"] == "SUCCESSFULLY_CLEANED"
-    assert data["olap_ready"] is True
-    assert data["is_active_for_olap"] is True
-    assert data["initial_rows"] == 5
-    # Row 3 (cancelled CB002) and Row 5 (negative Qty -2) must be removed -> 3 rows remain
-    assert data["cleaned_rows"] == 3
-    assert data["unique_invoices"] == 2  # B001 and B003
-    assert data["unique_customers"] == 2  # CUST_99 and CUST_88
-    assert data["total_revenue"] > 0
-
-    # Clean up uploaded dataset and restore benchmark as active
-    from src.preprocessing.dataset_registry import registry
-    registry.delete_dataset(data["dataset_id"], delete_files=True)
-    registry.set_active_dataset("online_retail_ii")
-
-
-
-def test_api_upload_unsuitable_csv_returns_clear_rejection(client: TestClient):
-    """Verifies that uploading an arbitrary non-retail CSV is properly caught and rejected."""
-    csv_content = (
-        "employee_id,first_name,last_name,department,salary\n"
-        "E1,John,Doe,Engineering,90000\n"
-        "E2,Jane,Smith,Marketing,85000\n"
-    ).encode("utf-8")
-
-    files = {"file": ("employees.csv", io.BytesIO(csv_content), "text/csv")}
-    response = client.post("/api/preprocessing/upload", files=files)
-
-    assert response.status_code == 200
-    data = response.json()
-
-    assert data["can_be_analyzed"] is False
-    assert data["status"] == "REJECTED_UNSUITABLE"
-    assert data["olap_ready"] is False
-    assert "missing critical transaction fields" in data["message"]
-
-
-# ===========================================================================
-# 4. Multi-Dataset Registry & Activation Endpoints
-# ===========================================================================
-
-def test_api_preprocessing_status_and_registry(client: TestClient):
-    response = client.get("/api/preprocessing/status")
-    assert response.status_code == 200
-    status = response.json()
-    assert "olap_ready" in status
-    assert "primary_cleaned_file_exists" in status
-
-    # List registered datasets
-    ds_resp = client.get("/api/preprocessing/datasets")
-    assert ds_resp.status_code == 200
-    ds_data = ds_resp.json()
-    assert "total_datasets" in ds_data
-    assert "datasets" in ds_data
-
-
-def test_api_preprocessing_report(client: TestClient):
-    response = client.get("/api/preprocessing/report")
-    assert response.status_code == 200
-    rep = response.json()
-    assert "cleaning_summary" in rep
-    assert "data_quality_report" in rep
-    assert len(rep["cleaning_summary"]) >= 1
-
-
 def test_pipeline_cleans_pos_dataset_without_customer_id(pipeline, tmp_path):
     """Verifies that point-of-sale datasets lacking customer IDs are cleaned and made OLAP-ready."""
     csv_content = (
@@ -308,131 +218,3 @@ def test_pipeline_cleans_pos_dataset_without_customer_id(pipeline, tmp_path):
     assert "city" in df_cleaned.columns
     assert "country" in df_cleaned.columns
     assert (df_cleaned["customer_id"] == "GUEST").all()
-
-
-def test_dataset_registry_delete(tmp_path):
-    """Verifies that delete_dataset removes dataset from registry and cleans up files."""
-    test_reg_file = tmp_path / "test_reg.json"
-    reg = DatasetRegistry(registry_file=test_reg_file)
-
-    dummy_raw = tmp_path / "dummy_raw.csv"
-    dummy_raw.write_text("a,b\n1,2", encoding="utf-8")
-    dummy_cleaned = tmp_path / "dummy_cleaned.csv"
-    dummy_cleaned.write_text("a,b\n1,2", encoding="utf-8")
-
-    reg.register_dataset(
-        dataset_id="test_remove_me",
-        name="test_remove_me.csv",
-        raw_path=str(dummy_raw),
-        cleaned_path=str(dummy_cleaned),
-        format=".csv",
-        size_bytes=len("a,b\n1,2"),
-        can_be_analyzed=True,
-        suitability_summary={"olap": "SUPPORTED"},
-        cleaning_status="cleaned",
-    )
-
-    assert reg.get_dataset("test_remove_me") is not None
-    assert dummy_cleaned.exists()
-
-    # Delete dataset with files
-    deleted = reg.delete_dataset("test_remove_me", delete_files=True)
-    assert deleted is True
-    assert reg.get_dataset("test_remove_me") is None
-    assert not dummy_cleaned.exists()
-
-    # Deleting non-existent returns False
-    assert reg.delete_dataset("non_existent_dataset") is False
-
-
-def test_api_delete_dataset(client: TestClient, tmp_path):
-    """Verifies DELETE /api/preprocessing/datasets/{dataset_id} endpoint."""
-    from src.preprocessing.dataset_registry import registry
-    
-    dummy_file = tmp_path / "api_test_del.csv"
-    dummy_file.write_text("Invoice,StockCode,Description,Quantity,Price\n101,A1,Item,1,10.0\n", encoding="utf-8")
-
-    registry.register_dataset(
-        dataset_id="dataset_to_delete",
-        name="api_test_del.csv",
-        raw_path=str(dummy_file),
-        cleaned_path=str(dummy_file),
-        format=".csv",
-        size_bytes=dummy_file.stat().st_size,
-        can_be_analyzed=True,
-        suitability_summary={"olap": "SUPPORTED"},
-        cleaning_status="cleaned",
-    )
-
-    # Delete via API
-    resp = client.delete("/api/preprocessing/datasets/dataset_to_delete")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "success"
-    assert data["dataset_id"] == "dataset_to_delete"
-
-    # Attempting to delete again returns 404
-    resp_404 = client.delete("/api/preprocessing/datasets/dataset_to_delete")
-    assert resp_404.status_code == 404
-
-    # Also test /api/datasets/{dataset_id} 404
-    resp_ds_404 = client.delete("/api/datasets/dataset_to_delete")
-    assert resp_ds_404.status_code == 404
-
-    registry.set_active_dataset("online_retail_ii")
-
-
-def test_data_quality_audit_endpoint_benchmark(client: TestClient):
-    """
-    Phase 3: Verifies the Data Quality & Preprocessing Audit endpoint for the benchmark dataset.
-    Ensures 8 Before/After overview metrics, 11-step transformation breakdown,
-    retention rate, and quality improvement metrics are returned.
-    """
-    res = client.get("/api/preprocessing/audit?dataset_id=online_retail_ii")
-    assert res.status_code == 200
-    data = res.json()
-
-    assert data["dataset_id"] == "online_retail_ii"
-    assert data["cleaning_status"] == "cleaned"
-
-    # KPIs
-    kpis = data["kpis"]
-    assert kpis["raw_records"] == 1067371
-    assert kpis["cleaned_records"] == 779425
-    assert kpis["removed_records"] == 287946
-    assert kpis["retention_rate_pct"] == 73.02
-
-    # Overview comparison metrics
-    overview = data["overview"]
-    for expected_key in [
-        "total_records", "total_columns", "missing_values", "duplicate_records",
-        "invalid_records", "unique_customers", "unique_products", "date_range"
-    ]:
-        assert expected_key in overview
-        assert "before" in overview[expected_key]
-        assert "after" in overview[expected_key]
-        assert "change" in overview[expected_key]
-
-    assert overview["total_records"]["before"] == 1067371
-    assert overview["total_records"]["after"] == 779425
-    assert overview["total_columns"]["before"] == 8
-    assert overview["total_columns"]["after"] == 19
-
-    # Transformation steps breakdown
-    steps = data["transformation_steps"]
-    assert len(steps) == 11
-    assert steps[0]["step"] == 1
-    assert steps[0]["operation"] == "Original Dataset Ingestion"
-    assert steps[-1]["step"] == 11
-    assert steps[-1]["rows_after"] == 779425
-
-    # Quality improvements
-    improvements = data["quality_improvements"]
-    assert improvements["missing_value_reduction_pct"] == 100.0
-    assert improvements["duplicate_reduction_pct"] == 100.0
-    assert improvements["invalid_record_reduction_pct"] == 100.0
-    assert "Non-destructive IQR" in improvements["outlier_retention_policy"]
-
-
-
-

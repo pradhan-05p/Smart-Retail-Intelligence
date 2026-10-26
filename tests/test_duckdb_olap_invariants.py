@@ -4,27 +4,20 @@ Verifies all 6 OLAP operations, star schema integrity, integer pence comparisons
 role(cell, state) visual language calculations, and CSV upload edge cases.
 """
 
-import io
 from decimal import Decimal
-from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
 from src.app.main import app
-from src.config import settings
 from src.warehouse.duckdb_engine import (
     DuckDBWarehouse,
     DuckDBOlapEngine,
     OlapState,
-    OlapLevels,
-    OlapFilters,
-    OlapFocus,
     op_rollup,
     op_drilldown,
     op_slice,
     op_dice,
     op_pivot,
-    op_cube_toggle,
 )
 
 client = TestClient(app)
@@ -33,16 +26,9 @@ client = TestClient(app)
 # ── Test Fixtures ─────────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
-def online_retail_db():
-    """Ensure online_retail_ii warehouse is built from cleaned CSV."""
-    db_path = DuckDBWarehouse.get_db_path("online_retail_ii")
-    if not db_path.exists():
-        DuckDBWarehouse.build_warehouse_from_csv(
-            settings.CLEANED_DATA_FILE,
-            dataset_id="online_retail_ii",
-            apply_cleaning_rules=False,
-        )
-    return "online_retail_ii"
+def online_retail_db(benchmark_dataset):
+    """The bundled benchmark CSV, loaded through the ingestion pipeline (skips if absent)."""
+    return benchmark_dataset
 
 
 # ── Invariant A1: Grand Total & Integrity Check ───────────────────────────────
@@ -100,7 +86,12 @@ def test_invariant_pivot_twice_returns_original(online_retail_db):
 
 
 def test_invariant_slice_and_clear_conservation(online_retail_db):
-    """Slice fixes dimension and leaves 2D plane; clearing returns full grand total."""
+    """
+    Slice fixes dimension and leaves 2D plane; clearing returns full grand total.
+
+    NOTE: this asserts the current (Stage 1 finding C3) behaviour that the grand total
+    ignores the active slice; it must change when the cube is rebuilt.
+    """
     s0 = OlapState(dataset_id=online_retail_db)
     res0 = DuckDBOlapEngine.query(s0)
     gt0 = res0["totals"]["grand_total"]
@@ -218,46 +209,42 @@ def test_visual_role_logic():
     assert py_get_cell_role(cell_other_year, s_dice) == "CONTEXT"
 
 
-# ── Invariant C: Upload Edge Cases ───────────────────────────────────────────
+# ── Invariant C: Upload edge cases through the single ingestion pipeline ─────
 
-def test_upload_edge_cases(tmp_path):
+def test_upload_edge_cases():
     """
-    Verifies upload validation:
-    - Commas and quotes inside descriptions
-    - Missing required columns gives clear error
-    - Empty file rejected with clear error
-    - Cancellations and bad rows counted in validation summary
+    Commas and quotes inside descriptions, cancellations counted as warnings (cleaning off)
+    and removed when cleaning is on; missing required columns refused. (Empty/malformed
+    files are covered in tests/test_ingestion_csv.py.)
     """
-    # 1. Empty file
-    empty_file = tmp_path / "empty.csv"
-    empty_file.write_text("", encoding="utf-8")
-    with pytest.raises(Exception):
-        DuckDBWarehouse.build_warehouse_from_csv(empty_file, dataset_id="empty_test")
+    from tests.conftest import upload_and_ingest, upload_csv
 
-    # 2. Missing required columns
-    bad_csv = tmp_path / "missing_cols.csv"
-    bad_csv.write_text("item,price\nwidget,10.0\n", encoding="utf-8")
-    with pytest.raises(ValueError) as exc:
-        DuckDBWarehouse.build_warehouse_from_csv(bad_csv, dataset_id="bad_cols_test")
-    assert "Missing required columns" in str(exc.value)
-
-    # 3. Commas & quotes in descriptions + cancellations
-    valid_csv = tmp_path / "valid_quotes.csv"
-    valid_csv.write_text(
+    csv = (
         'Invoice,StockCode,Description,Quantity,InvoiceDate,Price,Customer ID,Country\n'
         '10001,85048,"CHRISTMAS BALL, 20 LIGHTS",10,2010-12-01 10:00:00,5.0,12345,United Kingdom\n'
         '10002,85048,"ANOTHER ""SPECIAL"" ITEM",5,2010-12-01 11:00:00,4.0,12345,United Kingdom\n'
-        'C10003,85048,"CANCELLED SALE",-2,2010-12-01 12:00:00,5.0,12345,United Kingdom\n',
-        encoding="utf-8"
+        'C10003,85048,"CANCELLED SALE",-2,2010-12-01 12:00:00,5.0,12345,United Kingdom\n'
     )
+    dataset_id, _, audit = upload_and_ingest(client, csv, "quotes.csv")
+    m = audit["manifest"]
+    warnings = {w["code"]: w["count"] for w in m["warnings"]}
+    assert m["counts"]["records_read"] == 3 and m["counts"]["rows_loaded"] == 3
+    assert warnings["cancellation"] == 1 and warnings["non_positive_quantity"] == 1
+    assert m["profiles"]["warehouse"]["unique_countries"] == 1
+    assert DuckDBOlapEngine.get_kpis(dataset_id)["row_count"] == 3
 
-    report = DuckDBWarehouse.build_warehouse_from_csv(valid_csv, dataset_id="quotes_test", apply_cleaning_rules=False)
-    assert report["rows_read"] == 3
-    assert report["rows_loaded"] == 3
-    assert report["data_quality_warnings"]["cancellations"] == 1
-    assert report["data_quality_warnings"]["non_positive_quantity"] == 1
-    assert report["metrics"]["countries_count"] == 1
+    _, _, cleaned = upload_and_ingest(client, csv, "quotes_clean.csv", apply_cleaning=True)
+    assert cleaned["manifest"]["counts"]["rows_loaded"] == 2
 
-    # Now verify with cleaning rules applied
-    report_clean = DuckDBWarehouse.build_warehouse_from_csv(valid_csv, dataset_id="quotes_clean_test", apply_cleaning_rules=True)
-    assert report_clean["rows_loaded"] == 2  # Cancelled row dropped
+    staged = upload_csv(client, "item,price\nwidget,10.0\n", "missing_cols.csv")
+    res = client.post(f"/api/datasets/{staged['dataset']['dataset_id']}/ingest",
+                      json={"mapping": staged["inspection"]["mapping"]["suggested"]})
+    assert res.status_code == 422 and res.json()["code"] == "missing_required_roles"
+
+
+def test_engine_requires_an_explicit_dataset():
+    with pytest.raises(Exception) as info:
+        DuckDBOlapEngine.query(OlapState())
+    assert getattr(info.value, "code", "") == "dataset_not_selected"
+    with pytest.raises(Exception):
+        DuckDBWarehouse.get_connection("online_retail_ii")

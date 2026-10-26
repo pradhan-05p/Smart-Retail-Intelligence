@@ -1,12 +1,17 @@
 """
-Phase 7: Warehouse FastAPI Router for Smart Retail Intelligence Engine.
+Optional cloud export (Supabase / PostgreSQL) router.
 
-Provides REST API endpoints for:
-  - GET  /api/warehouse/status      — Star-schema provisioning status & row counts
-  - POST /api/warehouse/migrate     — Run 001_star_schema.sql DDL migration
-  - POST /api/warehouse/etl/run     — Trigger idempotent bulk ETL from a dataset
-  - GET  /api/warehouse/etl/preview — Preview ETL input without loading to DB
-  - GET  /api/warehouse/summary     — Aggregate KPIs read directly from fact_sales
+The per-dataset DuckDB warehouse built by ``src/ingestion`` is the single source of
+truth. This router can *export* a loaded dataset to a Supabase star schema. The export
+path has not been verified against a live project (see STAGE2 report, H5), so the
+write operations (``/migrate`` and ``/etl/run``) are disabled unless
+``ENABLE_CLOUD_EXPORT=true``. The local application never needs cloud credentials.
+
+  - GET  /api/warehouse/status      — Cloud star-schema provisioning status & row counts
+  - POST /api/warehouse/migrate     — Run migrations/001_star_schema.sql (opt-in)
+  - POST /api/warehouse/etl/run     — Export a loaded dataset (opt-in)
+  - GET  /api/warehouse/etl/preview — Preview what an export would send (read-only)
+  - GET  /api/warehouse/summary     — Aggregate KPIs read from the cloud fact table
 """
 
 from typing import Optional
@@ -16,7 +21,17 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from src.config import settings, get_supabase_client
 from src.analytics.dataset_resolver import DatasetResolver
+from src.ingestion.errors import IngestionError
 from src.warehouse.etl_engine import StarSchemaETL
+
+
+def _require_cloud_export() -> None:
+    if not settings.ENABLE_CLOUD_EXPORT:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Cloud export is disabled. The local DuckDB warehouse is the source of truth; "
+                   "set ENABLE_CLOUD_EXPORT=true to opt in to the (unverified) Supabase export.",
+        )
 from src.app.schemas.warehouse_schemas import (
     ETLRunRequest,
     ETLPreviewRequest,
@@ -47,7 +62,7 @@ def get_warehouse_status():
             "data": status_report,
         }
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Cloud warehouse request failed: {type(exc).__name__}.")
 
 
 # ─── 2. Migration ─────────────────────────────────────────────────────────────
@@ -70,6 +85,7 @@ def run_migration(request: MigrationRunRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Safety guard: set `confirm: true` to execute the migration.",
         )
+    _require_cloud_export()
 
     migration_file = Path(__file__).resolve().parent.parent.parent.parent / "migrations" / "001_star_schema.sql"
     if not migration_file.exists():
@@ -150,7 +166,7 @@ def run_migration(request: MigrationRunRequest):
             },
         }
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Cloud warehouse request failed: {type(exc).__name__}.")
 
 
 # ─── 3. ETL Run ───────────────────────────────────────────────────────────────
@@ -172,12 +188,9 @@ def run_etl(request: ETLRunRequest):
 
     Re-running with the same data is safe — no duplicates will be created.
     """
+    _require_cloud_export()
+    df, meta = DatasetResolver.resolve_dataset(dataset_id=request.dataset_id)
     try:
-        df, meta = DatasetResolver.resolve_dataset(
-            dataset_id=request.dataset_id,
-            file_path=request.file_path,
-        )
-
         etl = StarSchemaETL(
             df=df,
             dataset_id=meta["dataset_id"],
@@ -195,8 +208,10 @@ def run_etl(request: ETLRunRequest):
             "dataset_name": meta["name"],
             "data": report,
         }
+    except IngestionError:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Export failed: {type(exc).__name__}.")
 
 
 # ─── 4. ETL Preview ──────────────────────────────────────────────────────────
@@ -207,15 +222,15 @@ def run_etl(request: ETLRunRequest):
     response_description="Dimension cardinality preview for a dataset before ETL.",
 )
 def preview_etl(
-    dataset_id: Optional[str] = Query(None, description="Registered dataset ID. Defaults to active."),
+    dataset_id: Optional[str] = Query(None, description="ID of a loaded dataset (required)."),
 ):
     """
-    Returns a dry-run summary of what would be loaded:
+    Returns a dry-run summary of what would be exported:
       - Number of unique dates, customers, products, countries, and fact rows.
     Does NOT write anything to Supabase.
     """
+    df, meta = DatasetResolver.resolve_dataset(dataset_id=dataset_id)
     try:
-        df, meta = DatasetResolver.resolve_dataset(dataset_id=dataset_id)
         etl = StarSchemaETL(df=df, dataset_id=meta["dataset_id"])
         prepped = etl._prepare_df()
 
@@ -242,10 +257,11 @@ def preview_etl(
                 "etl_batch_size": settings.ETL_BATCH_SIZE,
                 "estimated_batches": max(1, len(prepped) // settings.ETL_BATCH_SIZE),
                 "columns_available": list(prepped.columns),
+                "cloud_export_enabled": settings.ENABLE_CLOUD_EXPORT,
             },
         }
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Preview failed: {exc}")
 
 
 @router.post(
@@ -254,7 +270,7 @@ def preview_etl(
     response_description="Dimension cardinality preview for a dataset before ETL.",
 )
 def preview_etl_post(request: ETLPreviewRequest):
-    """POST variant of /etl/preview accepting optional dataset_id and file_path in request body."""
+    """POST variant of /etl/preview (dataset_id in the request body)."""
     return preview_etl(dataset_id=request.dataset_id)
 
 
@@ -319,4 +335,4 @@ def get_warehouse_summary():
         return {"status": "success", "data": summary}
 
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Cloud warehouse request failed: {type(exc).__name__}.")

@@ -51,6 +51,12 @@ data/processed/*.csv
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
+# Ingestion runtime state: uploaded datasets, their versioned DuckDB warehouses
+# and the SQLite dataset registry (user data; never commit)
+data/datasets/
+data/registry.sqlite3
+data/registry.sqlite3-*
+
 # ML and execution artifacts
 outputs/artifacts/*.joblib
 outputs/artifacts/*.pkl
