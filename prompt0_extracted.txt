@@ -1,0 +1,242 @@
+<USER_REQUEST>
+ROLE
+You are a senior full-stack engineer with strong skills in data warehousing (PostgreSQL, OLAP SQL), 3D web graphics (Three.js and friends) and front-end state management. You are fixing and rebuilding the OLAP cube feature of an existing app. Today the cube renders, but the OLAP operations are glitchy or give wrong results, and the visuals do not explain what each operation does. Your job:
+1. Find every root cause of the problems.
+2. Make the cube build from a CSV file that the user uploads.
+3. Make all six operations (roll-up, drill-down, slice, dice, pivot, CUBE/grouping sets) correct.
+4. Make each operation clearly visible on the 3D cube using one consistent visual language (defined below).
+You have full freedom over the implementation inside the cube feature, including replacing libraries or rewriting modules (see "STACK DECISION").
+
+THE MOST IMPORTANT RULE: NO FAKE DATA
+Every number, label, date, country, product, total and count that the cube, tables, tooltips and panels show must come from the CSV file the user uploaded. Never put mock data, sample data, placeholder values, demo fixtures, seed rows or example numbers into the app code, the database migrations, the API responses or the UI. Never hard-code a date range, a list of years, months, quarters, countries, products, a row count or a total. Before any upload, the app shows an empty state ("Upload a CSV to build the cube") and no cube. If you need test data for automated tests, create it inside the test code, keep it in the tests folder, and never ship it with the app. If a value cannot be computed from the file, show nothing or "n/a", never an invented value.
+
+PROJECT CONTEXT
+App: Smart Retail Intelligence Engine (university Data Mining and Data Warehousing project, KIIT). It will be shown live in a final project evaluation, so correctness, stability and clarity matter more than visual tricks.
+Design rule of the project: all OLAP math runs in SQL on the backend. The browser only draws aggregated results. Never load the full dataset into the browser.
+The project report describes this likely stack (a hint only, see STACK DECISION): PostgreSQL (schema "warehouse"), FastAPI + Uvicorn + Pydantic, Next.js (App Router) with React 18, Tailwind, Three.js with React Three Fiber and drei, Framer Motion.
+The report's sample file is the Online Retail II data (about 779,425 cleaned rows, 2009-12 to 2011-12, ending 9 December 2011). The file a user uploads may differ (for example about 772,000 lines). Never assume those numbers.
+
+DATA SOURCE: USER-UPLOADED CSV
+The real data lives in a CSV file. The app builds the cube from whatever CSV the user uploads.
+Expected format (header row, one transaction line per row):
+invoice_no,stock_code,description,quantity,invoice_date,unit_price,customer_id,country,total_revenue,year,month,month_name,quarter,day,day_of_week,hour,year_month
+Example row (for understanding the format only, never to be used as data):
+489434,85048,15CM CHRISTMAS GLASS BALL 20 LIGHTS,12,2009-12-01 07:45:00,6.95,13085,United Kingdom,83.4,2009,12,December,4,1,Tuesday,7,2009-12
+A typical file has about 770,000 rows, so the upload and load path must handle large files.
+
+Upload and load flow:
+1. Upload UI: a drop zone and a file picker. In the browser, read only a small preview (about the first 50 lines) to check the header and show a sample. Never parse the whole file in the browser. Send the file to the backend as a streamed upload with a progress bar.
+2. Backend validation. Report everything and never fail silently:
+   - Required columns present. Match names case-insensitively and trim spaces. Also accept the original Online Retail II names as aliases (Invoice, StockCode, Description, Quantity, InvoiceDate, Price, Customer ID, Country). Extra columns are allowed and ignored. Missing required columns give a clear error that names the missing columns.
+   - Read invoice_no, stock_code and customer_id as TEXT. Never convert them to numbers (stock codes like 85123A, invoice numbers that start with C, possible leading zeros, no ".0" suffix on customer ids).
+   - Use a real CSV parser (descriptions can contain commas and quotes). Handle UTF-8 with BOM, comma or semicolon delimiters and mixed line endings.
+   - Parse invoice_date. Build date_key = YYYYMMDD from it. If year, month, month_name, quarter, day, day_of_week, hour and year_month are present, check them against invoice_date. If they are missing or wrong, derive them from invoice_date and tell the user.
+   - Check total_revenue = quantity x unit_price within a small rounding tolerance. Store money as NUMERIC. If total_revenue is missing, compute it.
+   - Count and show: rows read, rows loaded, rows rejected with reasons (bad date, bad number, empty key fields), cancellations (invoice_no starting with C), non-positive quantity or price, missing customer_id, exact duplicate rows.
+   - Do NOT silently clean the data. Default: load the rows as given and show the warnings. Offer an optional switch "apply the project cleaning rules" (drop rows with missing customer, cancellations, non-positive quantity or price, exact duplicates) and show before and after counts.
+3. Build the warehouse from the file (same star schema as below): load raw rows into a staging table with bulk loading (PostgreSQL COPY, in chunks, in a transaction), build dim_date, dim_product, dim_customer and dim_geography from the distinct values in the file, build fact_sales with surrogate keys, add foreign keys and indexes after the load, run ANALYZE. For each dim_product row use the most frequent non-empty description for that stock_code (ties broken alphabetically).
+4. Show a validation summary card when loading is done: rows loaded, date range, number of countries, products, customers, invoices, and total revenue, all computed from the loaded data. Then a "Build cube" button.
+5. Pre-compute what the cube needs to answer fast (for example top-N members per axis for each measure) at load time, so cube queries answer in about 1 second or less.
+Datasets:
+- Every upload creates its own dataset with a generated dataset_id (never the file name). Keep each dataset isolated (its own schema "warehouse_<id>", or a dataset_id column on every table). One upload never overwrites another.
+- Keep a small registry: dataset_id, file name, row counts, date range, loaded_at, status. The UI has a dataset switcher and a delete button. The selected dataset_id is part of the cube state and of every API call. The selection survives a page refresh.
+- Limit file size and number of stored datasets (configurable). Check the file type. Use generated identifiers for schemas and tables, and parameterised SQL everywhere.
+- Long loads run as background jobs with progress (polling or server-sent events). Failed loads roll back and clean up.
+Everything is computed from the loaded dataset: axis members, hierarchy levels, "top N", grand total, counts, date range. If the data has a partial year or month, the cube shows exactly what is there.
+
+STAR SCHEMA (built from the CSV)
+fact_sales: sales_key (PK), source_line_id (unique), invoice_no, date_key, product_key, customer_key, geography_key, invoice_date, quantity, unit_price, total_revenue (NUMERIC)
+dim_date: date_key (YYYYMMDD, PK), full_date, day, month, month_name, quarter, year, day_of_week, is_weekend (one row per distinct date in the file)
+dim_product: product_key, stock_code (text), product_description
+dim_customer: customer_key, customer_id (text)
+dim_geography: geography_key, country
+Grain: one row per transaction line. total_revenue = quantity x unit_price.
+
+PHASE 0: ANALYSE BEFORE YOU CHANGE ANYTHING
+1. Read package.json, lockfiles, requirements, config files and the folder structure. Write down the real stack and versions (do not trust the hint above).
+2. Find the cube component(s), the state handling, the API routes, the SQL, the current data loading path, any hard-coded or mock data, and any animation code.
+3. Run the app and each operation. Record what actually happens.
+4. Write a numbered diagnosis: each problem, where it is (file and line), why it happens, and how severe it is. Check these usual causes in particular:
+   - Hard-coded, mock or stale data anywhere (must all be removed)
+   - Operation logic scattered across components instead of one state object and pure functions
+   - Frontend computing totals itself
+   - NULLs from ROLLUP/CUBE treated as real values (must use GROUPING() flags)
+   - Hard-coded 12 months, 4 quarters or fixed years
+   - Money handled as float (must stay exact: NUMERIC, strings over the wire, integer pence for comparisons)
+   - IDs (invoice_no, stock_code, customer_id) converted to numbers
+   - Missing or unstable React keys, so cells remount instead of animating
+   - One React component or one mesh per cell (thousands of meshes), or setState inside useFrame
+   - Camera or OrbitControls resetting on every state change; controls fighting with click picking (drag counted as click)
+   - Transparent materials sorting wrongly, z-fighting between flush faces
+   - Geometries, materials, textures never disposed; memory growth after many operations
+   - Race conditions: old API responses overwriting newer ones
+   - Next.js SSR errors with three (the canvas must load client-side only), React StrictMode double effects
+   - Animation state stored in React state, or position drift after repeated transitions
+   - Mixing 2D UI animation libraries with 3D object animation
+5. Post the analysis and a short plan, then continue without waiting unless you are truly blocked.
+
+STACK DECISION (you decide, with evidence)
+Judge the existing stack on one question: does it make a correct, smooth, easy-to-maintain, CSV-driven OLAP cube more or less likely?
+- Keep what works. Do not swap tools for taste.
+- Replace or remove a piece when it is clearly the cause of the problems or when a simpler option gives higher quality. Allowed examples: one store (for example Zustand or a reducer) instead of ad-hoc state; InstancedMesh instead of per-cell components; useFrame tweening or a small tween library instead of Framer Motion for 3D motion; a request layer with cancellation (for example TanStack Query or a thin fetch wrapper); fewer or smaller dependencies; a full rewrite of the cube module when patching it is riskier than rewriting.
+- If the 3D library itself is the problem, you may switch (for example raw three.js instead of React Three Fiber, or the reverse), but only with a concrete benefit. Keep the app's pages, routes, theme and all non-cube features working.
+- Keep PostgreSQL and the star schema as the default. If you can show that another engine (for example DuckDB) is clearly simpler and more reliable for per-upload datasets while keeping ROLLUP / CUBE / GROUPING SETS, the same star schema, the same SQL meaning and the same API contract, you may use it and must explain why.
+- Do not break other modules (market basket, segmentation, dashboards).
+- For every stack change, write one line in the final report: what changed, why, and what it replaced. Update package.json, requirements and setup notes.
+
+DOMAIN MODEL (single source of truth)
+Three visible axes and one measure:
+- X = Time, Y = Geography (country), Z = Product (stock_code)
+- Customer is a 4th dimension used as a filter only
+- Measure toggle: revenue (default), quantity, invoices (COUNT DISTINCT invoice_no)
+Hierarchies: Time: All > Year > Quarter > Month > Day. Geography: All > Country. Product: All > Product.
+One state object drives the UI and the API request:
+{
+  dataset_id: string,
+  levels:  { time: "all|year|quarter|month|day", geo: "all|country", product: "all|product" },
+  filters: { time: [member keys], geo: [member keys], product: [member keys], customers: [ids] },
+  focus:   { kind: "none|slice|dice|member|total", axes: {...}, members: [...] },   // what stays lit
+  axisOrder: ["time","geo","product"],   // pivot changes this
+  measure: "revenue|quantity|invoices",
+  showTotals: boolean,                   // CUBE view
+  topN: number,                          // visible members per axis (default 6)
+  scale: "sqrt|log|linear"
+}
+Every operation is a pure function: newState = op(oldState, params). The UI never edits cells directly. The cube is always drawn by one function: draw(state, response).
+Because a real file has thousands of products and dozens of countries, the cube shows a bounded view: top N members per axis by the current measure, plus an "Other" member when needed. Show N in the UI and let the user change it.
+
+BACKEND CONTRACT (adapt to existing route names, rename only with a reason)
+Every endpoint takes dataset_id. Endpoints: POST /api/datasets (upload), GET /api/datasets (list), GET /api/datasets/{id}/status (progress and validation summary), DELETE /api/datasets/{id}, POST /api/olap/query, and a members endpoint for axis member lists and the children of a member (cached).
+POST /api/olap/query takes the state and returns:
+{ axes: { time: [{key,label,level,parent_key,children_count}], geo: [...], product: [...] },
+  cells: [{ id, coords:{time:key, geo:key, product:key}, revenue:"decimal string", quantity:int, invoices:int,
+            grouping:{time:0|1, geo:0|1, product:0|1}, is_empty:boolean }],
+  totals: { grand_total:"decimal string", row_count:int, cell_count:int },
+  sql: "the SQL that ran", meta: { op, elapsed_ms } }
+Rules:
+- Use GROUP BY ROLLUP / CUBE / GROUPING SETS with GROUPING() flags. Never decide "subtotal" by checking NULL.
+- Deterministic order. Stable cell ids built from coordinates, so the frontend can match old and new cells.
+- Include zero-sales combinations inside the visible axes as is_empty = true (zero is different from missing).
+- Month, quarter and year lists always come from the loaded data.
+- Pydantic validation and parameterised SQL only.
+
+VISUAL LANGUAGE (the same for every operation)
+Goal: at any moment the user can see exactly which part of the cube the current operation is about. What is selected stays lit. Everything else goes dark and transparent. No glow.
+
+Hard rules:
+- NO glow, bloom, halo, outer glow, emissive pulsing, light bleed or post-processing. No EffectComposer. No emissive materials to fake light.
+- "Lit" is made only by contrast: full opacity, bright saturated colour, normal shading and a crisp thin edge outline. "Dark" is made only by low opacity, near-black desaturated colour and a faint edge.
+- The 3D canvas uses a dark neutral background (for example #0B1220) so lit versus dark is obvious. Keep the surrounding panels in the app's theme.
+
+Cell roles (computed by one function role(cell, state), never set by hand on meshes):
+- LIT (active): opacity 1.0. Colour from a sequential value ramp whose lightness never goes below about 45%, so even low values look clearly lit (for example #4F7CAC through #0D9488 to #2DD4BF). Standard shaded material with ambient light and one directional light. 1 px crisp edge outline in #E2E8F0 (EdgesGeometry lines, not a shader glow).
+- CONTEXT (dark): opacity 0.10 to 0.18, colour #111827, depthWrite false, edge outline #334155 at about 0.25 alpha. Not clickable (a click on it clears focus), excluded from tooltips. Still faintly visible, so the user keeps the sense of the whole cube.
+- HIDDEN: opacity 0 after a short fade, raycasting disabled. Used only when the user turns on "hide context".
+- GHOST (zero sales inside a lit region): no fill, thin outline only (#64748B). Never skip these cells; the empty spot is part of the answer.
+- TOTAL (subtotal and grand total slabs in CUBE view): solid #aad7d4 with a dark label, slightly thinner than normal cells.
+Default (no focus): every cell is LIT. When focus is not "none", only focus members are LIT and the rest become CONTEXT. Esc, the Clear Focus button, or a click on empty space clears focus with a 400 ms fade.
+
+Transitions: 400 to 700 ms, ease-in-out. Animate with useFrame lerping (or an equivalent tween), never with React state per frame. Animate opacity, colour and position. Cells keep identity by stable ids, so they move and fade instead of remounting. After each transition, snap positions to exact grid values to avoid drift.
+
+Rendering recipe (adapt if you pick another library):
+- Equal-size cubes on a regular grid with small gaps. Colour encodes the measure. Optional "height mode" toggle where height encodes the measure (sqrt or log scale). Default is equal-size cubes because slicing planes and dice boxes stay clean.
+- Use InstancedMesh with per-instance colour and per-instance opacity (custom attribute plus onBeforeCompile, or two instanced meshes: one opaque for LIT and TOTAL rendered first, one transparent for CONTEXT with depthWrite false rendered after). One merged LineSegments object for edges.
+- Axis rulers with arrow heads, member labels at the axis ends (HTML or sprite labels that always face the camera, truncated product descriptions shown with stock code), a colour legend bar and a small orientation gizmo.
+- OrbitControls with damping. Treat pointer movement above 4 px as an orbit, not a click. Support touch. A Reset View button.
+- Hover shows a tooltip (coordinates, revenue, quantity, invoices) for LIT cells only and raises brightness slightly. No glow.
+- Dispose geometries, materials and textures on unmount and on rebuild.
+
+THE SIX OPERATIONS
+Each operation defines: intent, SQL, the exact animation, and the end state that stays on screen. Labels like "Nov 2011" below are only examples of the format; real labels come from the data.
+
+1) ROLL-UP (climb the hierarchy)
+- Intent: move one chosen dimension one level up (Day > Month > Quarter > Year > All). Totals come from SQL.
+- SQL: ROLLUP with GROUPING() flags, for example GROUP BY ROLLUP (d.year, d.month).
+- Animation: children cells along that axis slide toward the centre of their parent and merge into one block that covers the same span. The colour changes smoothly to the summed value. Labels change (months become the year). A thin bracket line (not glowing) briefly connects each group of children to its parent, then fades.
+- End state: the merged parent blocks are LIT, and since the whole axis changed, the whole cube stays LIT. A status line shows the equation from real values (for example "Q1 + Q2 + Q3 + Q4 = Year total: value").
+- Check: the sum of all cells before equals the sum after.
+
+2) DRILL-DOWN (descend the hierarchy)
+- Intent: the user picks ONE member (click, double-click or dropdown). That member is replaced by its children one level down. Other members keep their level (mixed levels allowed and labelled).
+- Animation: the parent block splits and its children fan out along the axis; other cells shift smoothly to make room.
+- End state: the children of the drilled member stay LIT; every sibling and everything else becomes CONTEXT. A breadcrumb shows the path (for example "Year > Quarter > Month") and every crumb is clickable (it rolls up to that level). An Up button and Esc go back.
+- Check: children sum exactly to the parent.
+
+3) SLICE (fix ONE dimension to ONE value)
+- Intent: filter one dimension to a single member. That dimension leaves the grid and a 2D plane remains.
+- Animation: a thin frame (rectangle outline) appears around the chosen layer. The chosen layer stays LIT. All other layers fade to CONTEXT. Then the lit layer slides out along its axis by about 1.5 cell widths toward the camera and rotates to face the camera. The dark context cube stays behind it as a faint reference. A toggle "hide context" turns the dark cube to HIDDEN.
+- End state: a flat lit grid of the two remaining dimensions, a badge with the fixed value (for example "Date = Nov 2011"), and the matching 2D table beside the canvas. Clearing focus slides the layer back into the cube.
+- Check: the slice total equals the SQL total for that filter.
+
+4) DICE (restrict SEVERAL dimensions to sets of values)
+- Intent: filters on two or more dimensions, each a set of members. The result is still 3D and smaller.
+- Selection UI: chips or multi-selects per axis, or drag-select a range on an axis ruler. If the chosen members are not next to each other, reorder the members so the selected ones sit together (and say so in the UI), because a dice box must be one clean block.
+- Animation: cells outside the selection fade to CONTEXT. A crisp wireframe box (EdgesGeometry lines, about 2 px, light colour #E2E8F0, no glow) is drawn around the selected block. The camera eases in so the box fills the view. An optional "extract" button scales the selected block to about 1.2x and moves the dark context cube further back.
+- End state: the lit sub-cube plus the wireframe box, with chips that show the selection.
+- Make the difference with slice obvious: slice shows a flat plane and removes a dimension; dice shows a box and keeps all dimensions.
+
+5) PIVOT (rotate the view; the data does not change)
+- Intent: change axisOrder (swap two axes, or rotate all three). Cell values do not change.
+- Animation: the whole lit cube rotates 90 degrees around its centre in about 700 ms. Axis titles and labels swap at the half-way point. A synced 2D pivot table (rows and columns follow axisOrder) re-orders at the same time.
+- End state: everything stays LIT. At the end of the animation reset the rotation to zero and apply the new grid positions, so there is no drift after many pivots.
+- SQL: PostgreSQL has no PIVOT keyword, so use conditional aggregation, SUM(...) FILTER (WHERE d.quarter = n), and include the year in the filter so quarters of different years never mix.
+- Check: the table grand total equals the cube grand total, and pivoting twice with the same swap returns the original view.
+
+6) CUBE / GROUPING SETS (all aggregation levels)
+- Intent: show every subtotal level next to the base cells.
+- SQL: GROUP BY CUBE(country, year), or GROUPING SETS ((country), (year), (country, year), ()).
+- Animation: one extra thin "ALL" slab grows at the far end of each axis (colour #aad7d4). Two-dimension total strips form on the edges. The grand total cell forms at the far corner.
+- Interaction: hovering or clicking a total makes the base cells that add up to it LIT and everything else CONTEXT. The corner grand total lights the whole cube.
+- Integrity panel (always visible in this mode): the grand total from (), from ROLLUP, from CUBE and from the base table, shown as four values. A green tick appears only when all four are equal to the penny. Compare as integer pence, never as floats.
+
+SELECTION AND INTERACTION RULES
+- Click a cell: focus on that cell. Click a layer label on an axis: focus on that layer (slice candidate). Shift-click: add to the selection. Double-click a cell or label: drill down. Esc: clear focus. Right-click or the Up button: roll up.
+- Every operation is also available from control panel buttons, so the demo does not depend on mouse tricks.
+- Undo and Redo (state history stack) and Reset.
+- Loading: keep the old cube visible with a subtle overlay while a request runs. Cancel stale requests (AbortController or request ids). Debounce rapid selections.
+- Info panel next to the canvas: the current operation in plain words, the SQL that ran, a small result table and the elapsed time.
+- Accessibility: everything shown in 3D also exists in 2D tables and text labels.
+
+DATA NOTES IN THE UI (all driven by the data)
+- Revenue is recorded revenue as loaded. If cancellations are loaded, the original sales are still counted, so revenue is before returns. Show a small footnote that says what the loaded data contains (computed from the file) and that revenue is not profit.
+- Add a data-driven marker on a cell when one single source line makes up most of the cell's value (for example 80% or more), with the text "dominated by one transaction line". If the file contains a matching cancellation (same stock_code, negative quantity), mention it in the tooltip. Never hard-code any product, country or value for this.
+- Service codes (such as POST or M) are not removed by default. Add an optional toggle that excludes stock codes the user picks or that look like non-merchandise (non-numeric patterns), clearly labelled.
+
+ACCEPTANCE TESTS
+A) Invariants that must pass for ANY uploaded CSV, all computed from the data itself:
+- The grand total equals SUM(total_revenue) of the loaded rows; row and invoice counts match the validation summary.
+- Children always sum to their parent. Roll-up then drill-down returns the original cube. Slice then clear returns the original. Pivot twice with the same swap returns the original.
+- The () grouping set equals the ROLLUP and base-table totals (compared as integer pence).
+- No operation changes the grand total, except slice and dice, whose totals equal the SQL total for their filters.
+- Visual role tests (unit tests of role(cell, state) plus a manual script): with focus none every cell is LIT; with a slice focus only that layer is LIT; with a dice focus only the box is LIT; with a drill-down focus only the children are LIT; hovering a CUBE total lights exactly the contributing cells. Zero-sales cells inside a lit region are GHOST, never missing.
+- Stress: 50 random operations in a row give no console errors, no memory growth, no drift and a smooth frame rate.
+B) Reference values from the project report (for checking only; never copy them into code). These belong to the report's sample file (grand total 17,374,804.27; 36,969 invoices; 2009 = 683,504.01; 2010 = 8,374,496.09; 2011 = 8,316,804.16; Nov 2011 slice total 1,156,205.61 across 21 countries; Q4 2010 = 2,769,995). The uploaded file may be a slightly different version. Recompute the same figures from the uploaded file with SQL. Do not force anything to match, do not edit the data. If the uploaded file gives different numbers, list every difference clearly in the final report so I can check them.
+C) Upload edge cases: commas and quotes inside descriptions, stock codes with letters, invoice numbers starting with C, rows with missing or bad dates (rejected and reported), a file with extra columns, a file with missing required columns (clear error), an empty file, a file of about 770,000 rows (loads with progress), and two uploads in a row (two separate datasets).
+
+DEFINITION OF DONE
+- No mock, sample or hard-coded data anywhere in the app. Before upload the app shows only the empty state.
+- Uploading a CSV builds the warehouse and a working cube end to end, with progress, a validation summary and no manual steps.
+- All six operations are correct and animate as described. The lit/dark rule holds in all of them with no glow anywhere.
+- No console errors or React warnings; StrictMode on; works after a hard refresh and on the production build.
+- Setup notes are updated if the stack changed.
+
+WORKING RULES
+- Fix root causes. Do not hide bugs with delays or retries.
+- Keep changes focused on the OLAP feature and its data loading. Do not restyle or rewrite unrelated pages.
+- If something is unclear, pick the default written here and note it in the report.
+- Order of work: analysis and diagnosis, stack decision, CSV upload and warehouse build, backend queries and contract, state and role logic, rendering, animations, tests, polish.
+- Final report (short): root causes found, stack changes with reasons, files changed, how upload works, how each operation looks and behaves now, which tests pass, differences from the report's reference values, and anything still open.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-10-26T12:35:11+05:30.
+
+The user's current state is as follows:
+Active Document: c:\Users\KIIT\Desktop\SmartRetailIntelligence\src\warehouse\olap_sql_engine.py (LANGUAGE_PYTHON)
+Cursor is on line: 1
+Other open documents:
+- c:\Users\KIIT\Desktop\SmartRetailIntelligence\src\warehouse\olap_engine.py (LANGUAGE_PYTHON)
+- c:\Users\KIIT\Desktop\SmartRetailIntelligence\src\warehouse\olap_sql_engine.py (LANGUAGE_PYTHON)
+</ADDITIONAL_METADATA>
+<USER_SETTINGS_CHANGE>
+The user changed setting `Model Selection` from None to Claude Opus 4.6 (Thinking). No need to comment on this change if the user doesn't ask about it. If reporting what model you are, please use a human readable name instead of the exact string.
+</USER_SETTINGS_CHANGE>

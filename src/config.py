@@ -27,6 +27,7 @@ class Settings(BaseModel):
     PROJECT_ROOT: Path = PROJECT_ROOT
     DATA_RAW_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_RAW_DIR", "data/raw"))).resolve() if not Path(os.getenv("DATA_RAW_DIR", "data/raw")).is_absolute() else Path(os.getenv("DATA_RAW_DIR", "data/raw"))
     DATA_PROCESSED_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_PROCESSED_DIR", "data/processed"))).resolve() if not Path(os.getenv("DATA_PROCESSED_DIR", "data/processed")).is_absolute() else Path(os.getenv("DATA_PROCESSED_DIR", "data/processed"))
+    DATA_WAREHOUSE_DIR: Path = (PROJECT_ROOT / Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse"))).resolve() if not Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse")).is_absolute() else Path(os.getenv("DATA_WAREHOUSE_DIR", "data/warehouse"))
     OUTPUTS_DIR: Path = (PROJECT_ROOT / Path(os.getenv("OUTPUTS_DIR", "outputs"))).resolve() if not Path(os.getenv("OUTPUTS_DIR", "outputs")).is_absolute() else Path(os.getenv("OUTPUTS_DIR", "outputs"))
     PROFILING_DIR: Path = (PROJECT_ROOT / Path(os.getenv("PROFILING_DIR", "outputs/profiling"))).resolve() if not Path(os.getenv("PROFILING_DIR", "outputs/profiling")).is_absolute() else Path(os.getenv("PROFILING_DIR", "outputs/profiling"))
     PREPROCESSING_DIR: Path = (PROJECT_ROOT / Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing"))).resolve() if not Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing")).is_absolute() else Path(os.getenv("PREPROCESSING_DIR", "outputs/preprocessing"))
