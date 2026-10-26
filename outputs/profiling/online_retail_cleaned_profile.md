@@ -1,6 +1,6 @@
 # Retail Dataset Profiling & Analytical Suitability Assessment
 
-**File:** `online_retail_cleaned.csv` (97.90 MB)  
+**File:** `online_retail_cleaned.csv` (98.65 MB)  
 **Total Records Profiled:** 779,425 rows | **Total Columns:** 17  
 **Excel Sheets:** N/A (CSV)  
 

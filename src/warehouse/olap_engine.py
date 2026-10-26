@@ -42,6 +42,16 @@ class OLAPEngine:
     Dice (sub-cube bounding), and Pivot (rotational reorientation).
     """
 
+    @staticmethod
+    def _coerce_datetime_series(series: pd.Series) -> pd.Series:
+        """Safely coerce mixed date-like values to datetime and preserve original length."""
+        if series is None or series.empty:
+            return pd.Series(pd.NaT, index=series.index if hasattr(series, "index") else None)
+        try:
+            return pd.to_datetime(series, errors="coerce")
+        except Exception:
+            return pd.Series(pd.NaT, index=series.index if hasattr(series, "index") else None)
+
     def __init__(self, df: pd.DataFrame | None = None, dataset_id: str | None = None) -> None:
         if df is not None:
             self.df = self._prepare_dataframe(df.copy())
@@ -58,7 +68,7 @@ class OLAPEngine:
         date_candidates = ["invoice_date", "session_start_date", "event_date", "date"]
         date_col = next((c for c in date_candidates if c in frame.columns), None)
         if date_col:
-            frame[date_col] = pd.to_datetime(frame[date_col], errors="coerce")
+            frame[date_col] = OLAPEngine._coerce_datetime_series(frame[date_col])
             if "invoice_date" not in frame.columns:
                 frame["invoice_date"] = frame[date_col]
         elif "year" in frame.columns and "month" in frame.columns:
@@ -67,6 +77,20 @@ class OLAPEngine:
                 dict(year=frame["year"], month=frame["month"], day=day_col),
                 errors="coerce",
             )
+
+        # Ensure standard date-derived attributes exist even when challenging date values appear
+        if "invoice_date" in frame.columns:
+            frame["invoice_date"] = OLAPEngine._coerce_datetime_series(frame["invoice_date"])
+            if "month_name" not in frame.columns:
+                frame["month_name"] = frame["invoice_date"].dt.month_name()
+            if "day_of_week" not in frame.columns:
+                frame["day_of_week"] = frame["invoice_date"].dt.day_name()
+            if "year_month" not in frame.columns:
+                frame["year_month"] = frame["invoice_date"].dt.strftime("%Y-%m")
+            if "quarter" not in frame.columns:
+                frame["quarter"] = frame["invoice_date"].dt.quarter.astype(str)
+            if "year" not in frame.columns:
+                frame["year"] = frame["invoice_date"].dt.year.astype(str)
 
         # Standardize revenue
         if "total_revenue" in frame.columns:

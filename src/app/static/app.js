@@ -772,12 +772,15 @@ async function searchRec() {
 
 // ══════════════════════════════════════════════════════════════════════
 // ══════════════════════════════════════════════════════════════════════
-// MODULE 7: 3D OLAP Cube Visualizer & Multidimensional Engine
+// MODULE 7: 3D OLAP Cube Visualizer & Multidimensional Engine (v2)
 // ══════════════════════════════════════════════════════════════════════
+// Single state object → POST /api/olap/query → render 3D + table + info
 
 let olapScene, olapCamera, olapRenderer, olapControls;
 let olapCubeGroup = null;
-let olapMeshes = [];
+let olapInstancedMesh = null;
+let olapGhostMesh = null;
+let olapMeshes = [];         // kept for raycasting against individual meshes
 let hoveredMesh = null;
 let olapRaycaster, olapPointer;
 let olapInitialized = false;
@@ -786,33 +789,545 @@ let olapPointerDown = false;
 let olapAnimId = null;
 let olapIsAnimating = false;
 let olapResizeObserver = null;
+let olapAbortCtrl = null;    // AbortController for request cancellation
+let olapRequestId = 0;       // monotonically increasing to ignore stale responses
 
-const olapState = {
-  config: null,
-  axes: { x: null, y: null, z: null, metric: 'total_revenue' },
-  operation: 'rollup',
-  region: 'All',
-  category: 'All',
-  dateFrom: '',
-  dateTo: '',
-  activeSlice: null,
-  selectedCell: null,
-  cubeData: null
+// ── OLAP State (single source of truth) ──────────────────────────────
+const OLAP_INITIAL_STATE = {
+  levels: { time: 'year', geo: 'country', product: 'all' },
+  filters: { year: null, quarter: null, month: null, day: null, countries: null, products: null, customers: null },
+  axis_order: ['time', 'geo', 'product'],
+  measure: 'revenue',
+  show_subtotals: false,
+  top_n: 6,
+  scale: 'sqrt',
 };
 
-function formatDimName(name) {
-  if (!name) return '—';
-  return String(name).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+let olapState = JSON.parse(JSON.stringify(OLAP_INITIAL_STATE));
+let olapStateHistory = [];   // for undo
+let olapLastResponse = null; // cached response
+let olapFilterOptions = null; // cached filter options
+let olapSelectedOp = 'rollup'; // currently selected operation tab
+
+function olapPushState() {
+  olapStateHistory.push(JSON.parse(JSON.stringify(olapState)));
+  if (olapStateHistory.length > 50) olapStateHistory.shift();
+  const undoBtn = $('#olap-btn-undo');
+  if (undoBtn) undoBtn.disabled = olapStateHistory.length === 0;
+}
+
+function olapUndo() {
+  if (olapStateHistory.length === 0) return;
+  olapState = olapStateHistory.pop();
+  const undoBtn = $('#olap-btn-undo');
+  if (undoBtn) undoBtn.disabled = olapStateHistory.length === 0;
+  olapRefresh();
+}
+
+function olapReset() {
+  olapPushState();
+  olapState = JSON.parse(JSON.stringify(OLAP_INITIAL_STATE));
+
+  // Reset UI dropdowns and controls
+  const selMeasure = $('#olap-sel-measure');
+  if (selMeasure) selMeasure.value = 'revenue';
+  const selScale = $('#olap-sel-scale');
+  if (selScale) selScale.value = 'sqrt';
+  const topN = $('#olap-top-n');
+  if (topN) topN.value = '6';
+  const hierAxis = $('#olap-hierarchy-axis');
+  if (hierAxis) hierAxis.value = 'time';
+
+  // Reset operation toolbar tabs back to Roll-Up
+  $$('#olap-op-buttons .olap-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.op === 'rollup');
+  });
+  olapSelectedOp = 'rollup';
+  showOpControls('rollup');
+
+  // Reset 3D Camera & Controls to default viewpoint
+  if (olapCamera && olapControls) {
+    olapCamera.position.set(12, 10, 15);
+    olapControls.target.set(0, 0, 0);
+    olapControls.update();
+  }
+
+  const undoBtn = $('#olap-btn-undo');
+  if (undoBtn) undoBtn.disabled = olapStateHistory.length === 0;
+
+  const pill = $('#cube-status-pill');
+  if (pill) {
+    pill.textContent = 'Resetting to complete rolled-up cube…';
+    pill.className = 'badge badge-green';
+  }
+
+  olapRefresh();
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+function formatAxisName(axis) {
+  const names = { time: 'Time', geo: 'Geography', product: 'Product' };
+  return names[axis] || axis;
+}
+
+function formatLevelName(axis, level) {
+  if (!level || level === 'all') return 'All';
+  return level.charAt(0).toUpperCase() + level.slice(1);
+}
+
+function updateBreadcrumb() {
+  const el = $('#olap-breadcrumb-text');
+  if (!el) return;
+  const parts = olapState.axis_order.map(a => {
+    const level = olapState.levels[a];
+    let text = `${formatAxisName(a)}: ${formatLevelName(a, level)}`;
+    // Show active filters
+    if (a === 'time') {
+      if (olapState.filters.year) text += ` (${olapState.filters.year.join(',')})`;
+      if (olapState.filters.quarter) text += ` Q${olapState.filters.quarter.join(',')}`;
+      if (olapState.filters.month) text += ` M${olapState.filters.month.join(',')}`;
+    }
+    if (a === 'geo' && olapState.filters.countries) text += ` (${olapState.filters.countries.join(', ')})`;
+    if (a === 'product' && olapState.filters.products) text += ` (${olapState.filters.products.length} selected)`;
+    return text;
+  });
+  el.textContent = parts.join(' | ');
+  if (olapState.show_subtotals) el.textContent += ' | CUBE subtotals ON';
 }
 
 function updateAxisHud() {
-  const hX = $('#hud-axis-x');
-  const hY = $('#hud-axis-y');
-  const hZ = $('#hud-axis-z');
-  if (hX) hX.textContent = formatDimName(olapState.axes.x || 'X Dimension');
-  if (hY) hY.textContent = formatDimName(olapState.axes.y || 'Y Dimension');
-  if (hZ) hZ.textContent = formatDimName(olapState.axes.z || 'Z Dimension');
+  const order = olapState.axis_order;
+  const hX = $('#hud-axis-x'), hY = $('#hud-axis-y'), hZ = $('#hud-axis-z');
+  if (hX) hX.textContent = `${formatAxisName(order[0])} (${formatLevelName(order[0], olapState.levels[order[0]])})`;
+  if (hY && order.length > 1) hY.textContent = `${formatAxisName(order[1])} (${formatLevelName(order[1], olapState.levels[order[1]])})`;
+  if (hZ && order.length > 2) hZ.textContent = `${formatAxisName(order[2])} (${formatLevelName(order[2], olapState.levels[order[2]])})`;
 }
+
+function showOpControls(op) {
+  const panels = ['olap-ctrl-hierarchy', 'olap-ctrl-slice', 'olap-ctrl-dice', 'olap-ctrl-pivot', 'olap-ctrl-cube'];
+  panels.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+
+  let show = null;
+  if (op === 'rollup' || op === 'drilldown') show = 'olap-ctrl-hierarchy';
+  else if (op === 'slice') show = 'olap-ctrl-slice';
+  else if (op === 'dice') show = 'olap-ctrl-dice';
+  else if (op === 'pivot') show = 'olap-ctrl-pivot';
+  else if (op === 'cube') show = 'olap-ctrl-cube';
+
+  if (show) {
+    const el = document.getElementById(show);
+    if (el) el.style.display = 'flex';
+  }
+
+  // Show/hide drill-down member selector
+  const memberWrap = document.getElementById('olap-drilldown-member-wrap');
+  if (memberWrap) memberWrap.style.display = (op === 'drilldown') ? 'block' : 'none';
+
+  // Update hierarchy hint
+  const hint = $('#olap-hierarchy-hint');
+  if (hint) {
+    if (op === 'rollup') {
+      const axis = $('#olap-hierarchy-axis')?.value || 'time';
+      const level = olapState.levels[axis];
+      const hierarchy = { time: ['day','month','quarter','year','all'], geo: ['country','all'], product: ['product','all'] };
+      const h = hierarchy[axis] || [];
+      const idx = h.indexOf(level);
+      hint.textContent = idx >= 0 && idx + 1 < h.length ? `${level} → ${h[idx+1]}` : `Already at top (${level})`;
+    } else if (op === 'drilldown') {
+      const axis = $('#olap-hierarchy-axis')?.value || 'time';
+      const level = olapState.levels[axis];
+      const hierarchy = { time: ['all','year','quarter','month','day'], geo: ['all','country'], product: ['all','product'] };
+      const h = hierarchy[axis] || [];
+      const idx = h.indexOf(level);
+      hint.textContent = idx >= 0 && idx + 1 < h.length ? `${level} → ${h[idx+1]}` : `Already at bottom (${level})`;
+    } else {
+      hint.textContent = '';
+    }
+  }
+
+  // Populate drill-down member dropdown from last response
+  if (op === 'drilldown' && olapLastResponse) {
+    const axis = $('#olap-hierarchy-axis')?.value || 'time';
+    const members = (olapLastResponse.axes || {})[axis] || [];
+    const sel = $('#olap-drilldown-member');
+    if (sel) {
+      sel.innerHTML = '<option value="">All (expand all)</option>' +
+        members.filter(m => m.key !== '__ALL__' && m.key !== '__OTHER__')
+          .map(m => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join('');
+    }
+  }
+
+  // Populate slice value dropdown
+  if (op === 'slice' && olapLastResponse) {
+    populateSliceValues();
+  }
+
+  // Update CUBE status badge
+  const cubeStatus = $('#olap-cube-status');
+  if (cubeStatus) {
+    cubeStatus.style.display = olapState.show_subtotals ? 'inline-block' : 'none';
+    cubeStatus.textContent = olapState.show_subtotals ? 'Subtotals ON' : 'Subtotals OFF';
+  }
+}
+
+function populateSliceValues() {
+  const axis = $('#olap-slice-axis')?.value || 'time';
+  const members = (olapLastResponse?.axes || {})[axis] || [];
+  const sel = $('#olap-slice-value');
+  if (sel) {
+    sel.innerHTML = '<option value="">Select…</option>' +
+      members.filter(m => m.key !== '__ALL__' && m.key !== '__OTHER__')
+        .map(m => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join('');
+  }
+}
+
+// ── Init ─────────────────────────────────────────────────────────────
+
+function initOLAP() {
+  // Operation toggle buttons
+  $$('#olap-op-buttons .olap-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('#olap-op-buttons .olap-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      olapSelectedOp = btn.dataset.op;
+      showOpControls(olapSelectedOp);
+    });
+  });
+
+  // Hierarchy axis change → update hint
+  const hierarchyAxis = $('#olap-hierarchy-axis');
+  if (hierarchyAxis) {
+    hierarchyAxis.addEventListener('change', () => showOpControls(olapSelectedOp));
+  }
+
+  // Slice axis change → update value dropdown
+  const sliceAxis = $('#olap-slice-axis');
+  if (sliceAxis) {
+    sliceAxis.addEventListener('change', () => populateSliceValues());
+  }
+
+  // Execute hierarchy (rollup/drilldown)
+  const btnHierarchy = $('#olap-btn-exec-hierarchy');
+  if (btnHierarchy) {
+    btnHierarchy.addEventListener('click', () => {
+      const axis = $('#olap-hierarchy-axis')?.value || 'time';
+      olapPushState();
+      if (olapSelectedOp === 'rollup') {
+        executeOperation('rollup', { axis });
+      } else {
+        const member = $('#olap-drilldown-member')?.value || null;
+        executeOperation('drilldown', { axis, member });
+      }
+    });
+  }
+
+  // Execute slice
+  const btnSlice = $('#olap-btn-exec-slice');
+  if (btnSlice) {
+    btnSlice.addEventListener('click', () => {
+      const axis = $('#olap-slice-axis')?.value || 'time';
+      const value = $('#olap-slice-value')?.value;
+      if (!value) return;
+      olapPushState();
+      executeOperation('slice', { axis, value });
+    });
+  }
+
+  // Execute dice
+  const btnDice = $('#olap-btn-exec-dice');
+  if (btnDice) {
+    btnDice.addEventListener('click', () => {
+      const years = Array.from($('#olap-dice-years')?.selectedOptions || []).map(o => parseInt(o.value));
+      const countries = Array.from($('#olap-dice-countries')?.selectedOptions || []).map(o => o.value);
+      const products = Array.from($('#olap-dice-products')?.selectedOptions || []).map(o => o.value);
+      const filters = {};
+      if (years.length > 0) filters.years = years;
+      if (countries.length > 0) filters.countries = countries;
+      if (products.length > 0) filters.products = products;
+      olapPushState();
+      executeOperation('dice', { filters });
+    });
+  }
+
+  // Execute pivot
+  const btnPivot = $('#olap-btn-exec-pivot');
+  if (btnPivot) {
+    btnPivot.addEventListener('click', () => {
+      const a = $('#olap-pivot-a')?.value;
+      const b = $('#olap-pivot-b')?.value;
+      if (a === b) return;
+      olapPushState();
+      executeOperation('pivot', { swap: [a, b] });
+    });
+  }
+
+  // Execute CUBE toggle
+  const btnCube = $('#olap-btn-exec-cube');
+  if (btnCube) {
+    btnCube.addEventListener('click', () => {
+      olapPushState();
+      executeOperation('cube', {});
+    });
+  }
+
+  // Undo
+  const btnUndo = $('#olap-btn-undo');
+  if (btnUndo) btnUndo.addEventListener('click', olapUndo);
+
+  // Reset Cube buttons
+  ['#olap-btn-reset', '#olap-btn-reset-cube', '#olap-btn-viewport-reset'].forEach(sel => {
+    const btn = $(sel);
+    if (btn) btn.addEventListener('click', olapReset);
+  });
+
+  // Apply (update cube with current measure/scale/topN)
+  const btnApply = $('#olap-btn-apply');
+  if (btnApply) {
+    btnApply.addEventListener('click', () => {
+      olapState.measure = $('#olap-sel-measure')?.value || 'revenue';
+      olapState.scale = $('#olap-sel-scale')?.value || 'sqrt';
+      olapState.top_n = parseInt($('#olap-top-n')?.value || '6', 10);
+      olapRefresh();
+    });
+  }
+
+  // Reset Camera
+  const btnResetCam = $('#olap-btn-reset-cam');
+  if (btnResetCam) {
+    btnResetCam.addEventListener('click', () => {
+      if (olapCamera && olapControls) {
+        olapCamera.position.set(12, 10, 15);
+        olapControls.target.set(0, 0, 0);
+        olapControls.update();
+      }
+    });
+  }
+
+  showOpControls('rollup');
+}
+
+// ── Operation Execution ──────────────────────────────────────────────
+
+async function executeOperation(operation, params) {
+  const pill = $('#cube-status-pill');
+  if (pill) { pill.textContent = `Applying ${operation}…`; pill.className = 'badge badge-green'; }
+
+  try {
+    const body = {
+      state: olapState,
+      operation: operation,
+      params: params || {}
+    };
+
+    // Cancel previous request
+    if (olapAbortCtrl) olapAbortCtrl.abort();
+    olapAbortCtrl = new AbortController();
+    const reqId = ++olapRequestId;
+
+    const overlay = $('#olap-loading-overlay');
+    if (overlay) overlay.style.display = 'flex';
+
+    const res = await fetch(`${API}/olap/operate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: olapAbortCtrl.signal,
+    });
+
+    if (reqId !== olapRequestId) return; // stale
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (reqId !== olapRequestId) return; // stale
+
+    // Update state from response
+    if (data.state) {
+      olapState = data.state;
+    }
+
+    olapLastResponse = data;
+    updateUI(data, operation);
+
+    if (overlay) overlay.style.display = 'none';
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    console.error('OLAP operation error:', err);
+    if (pill) { pill.textContent = `Error: ${err.message}`; pill.className = 'badge badge-rose'; }
+    const overlay = $('#olap-loading-overlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+}
+
+async function olapRefresh() {
+  const pill = $('#cube-status-pill');
+  if (pill) { pill.textContent = 'Querying…'; pill.className = 'badge badge-green'; }
+
+  try {
+    if (olapAbortCtrl) olapAbortCtrl.abort();
+    olapAbortCtrl = new AbortController();
+    const reqId = ++olapRequestId;
+
+    const overlay = $('#olap-loading-overlay');
+    if (overlay) overlay.style.display = 'flex';
+
+    const res = await fetch(`${API}/olap/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: olapState }),
+      signal: olapAbortCtrl.signal,
+    });
+
+    if (reqId !== olapRequestId) return;
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (reqId !== olapRequestId) return;
+
+    if (data.state) olapState = data.state;
+    olapLastResponse = data;
+    updateUI(data, null);
+
+    if (overlay) overlay.style.display = 'none';
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    console.error('OLAP refresh error:', err);
+    if (pill) { pill.textContent = `Error: ${err.message}`; pill.className = 'badge badge-rose'; }
+    const overlay = $('#olap-loading-overlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+}
+
+// ── UI Update (after query) ──────────────────────────────────────────
+
+function updateUI(data, operation) {
+  const totals = data.totals || {};
+  const cells = data.cells || [];
+  const axes = data.axes || {};
+  const meta = data.meta || {};
+
+  // KPIs
+  if ($('#olap-kpi-revenue')) $('#olap-kpi-revenue').textContent = money(parseFloat(totals.grand_total || '0'));
+  if ($('#olap-kpi-invoices')) $('#olap-kpi-invoices').textContent = num(totals.grand_total_invoices || 0);
+  const activeCells = cells.filter(c => !c.is_empty).length;
+  if ($('#olap-kpi-cells')) $('#olap-kpi-cells').textContent = `${activeCells} / ${cells.length}`;
+  if ($('#olap-kpi-op')) $('#olap-kpi-op').textContent = operation ? operation.toUpperCase() : 'QUERY';
+  if ($('#olap-kpi-records-sub')) $('#olap-kpi-records-sub').textContent = `${meta.elapsed_ms || 0}ms · ${meta.engine || ''}`;
+
+  // Banner
+  if ($('#olap-banner-status')) $('#olap-banner-status').textContent = meta.op || 'Ready';
+
+  // Breadcrumb
+  updateBreadcrumb();
+  updateAxisHud();
+
+  // Pill
+  const pill = $('#cube-status-pill');
+  if (pill) {
+    pill.textContent = `${activeCells} active cells (${(meta.elapsed_ms || 0).toFixed(0)}ms)`;
+    pill.className = 'badge badge-green';
+  }
+
+  // Legend max label
+  const legendMax = $('#legend-max-label');
+  if (legendMax) {
+    const measureNames = { revenue: 'Revenue', quantity: 'Quantity', invoices: 'Invoices' };
+    legendMax.textContent = `Max ${measureNames[olapState.measure] || 'Revenue'}`;
+  }
+
+  // Info panel
+  if ($('#olap-info-text')) $('#olap-info-text').textContent = meta.op || '';
+  if ($('#olap-sql-display')) $('#olap-sql-display').textContent = data.sql || '-- No SQL generated';
+  if ($('#olap-engine-badge')) $('#olap-engine-badge').textContent = meta.engine || 'engine';
+
+  // Metric sub
+  const measureNames = { revenue: 'Revenue (£)', quantity: 'Quantity (units)', invoices: 'Invoices (count)' };
+  if ($('#olap-kpi-metric-sub')) $('#olap-kpi-metric-sub').textContent = measureNames[olapState.measure] || 'Revenue (£)';
+
+  // Table
+  renderOlapTable(data);
+
+  // 3D Cube
+  if (olapInitialized) {
+    renderCubeBlocks(data);
+  }
+
+  // Update operation controls
+  showOpControls(olapSelectedOp);
+}
+
+// ── Render 2D Table ──────────────────────────────────────────────────
+
+function renderOlapTable(data) {
+  const tbody = $('#tbody-olap-records');
+  const thead = $('#olap-table-head');
+  if (!tbody) return;
+
+  const cells = data.cells || [];
+  const axes = data.axes || {};
+  const order = olapState.axis_order;
+
+  // Dynamic table headers
+  if (thead) {
+    const axisHeaders = order.map(a => `<th>${esc(formatAxisName(a))}</th>`).join('');
+    thead.innerHTML = `<tr>${axisHeaders}<th>Revenue (£)</th><th>Quantity</th><th>Invoices</th></tr>`;
+  }
+
+  // Filter out empty cells for the table, show non-empty first
+  const visibleCells = cells
+    .filter(c => !c.is_empty)
+    .sort((a, b) => parseFloat(b.revenue || '0') - parseFloat(a.revenue || '0'));
+
+  if ($('#olap-records-badge')) $('#olap-records-badge').textContent = `${visibleCells.length} rows`;
+  if ($('#olap-table-title')) {
+    const opName = olapSelectedOp ? olapSelectedOp.toUpperCase() : 'QUERY';
+    $('#olap-table-title').textContent = `${opName} Results`;
+  }
+
+  if (visibleCells.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${order.length + 3}" class="center placeholder">No data matching filters.</td></tr>`;
+    return;
+  }
+
+  // Build label lookups
+  const labelLookups = {};
+  for (const a of order) {
+    labelLookups[a] = {};
+    for (const item of (axes[a] || [])) {
+      labelLookups[a][item.key] = item.label;
+    }
+  }
+
+  const totalRev = visibleCells.reduce((s, c) => s + parseFloat(c.revenue || '0'), 0);
+
+  tbody.innerHTML = visibleCells.map(c => {
+    const coords = c.coords || {};
+    const isGrouping = c.grouping && Object.values(c.grouping).some(v => v === 1);
+    const rowStyle = isGrouping ? 'background:rgba(170,215,212,0.15);font-weight:600;' : '';
+
+    const axisCells = order.map(a => {
+      const key = coords[a] || '';
+      const label = labelLookups[a]?.[key] || key;
+      const isAll = key === '__ALL__';
+      return `<td style="${isAll ? 'font-style:italic;color:var(--emerald-700);' : 'font-weight:600;'}">${esc(label)}</td>`;
+    }).join('');
+
+    const rev = parseFloat(c.revenue || '0');
+    const share = totalRev > 0 ? ((rev / totalRev) * 100).toFixed(1) : '0.0';
+
+    return `<tr style="${rowStyle}">
+      ${axisCells}
+      <td>${money(rev)}</td>
+      <td>${num(c.quantity || 0)}</td>
+      <td>${num(c.invoices || 0)}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Three.js Viewport ────────────────────────────────────────────────
 
 function makeTextSprite(message, color, bgColor) {
   if (typeof THREE === 'undefined') return { position: { set: () => {} } };
@@ -822,30 +1337,26 @@ function makeTextSprite(message, color, bgColor) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return new THREE.Group();
 
-  // Background pill
   ctx.fillStyle = bgColor || 'rgba(15, 23, 42, 0.9)';
-  if (ctx.roundRect) {
-    ctx.roundRect(4, 4, 376, 88, 16);
-  } else {
-    ctx.rect(4, 4, 376, 88);
-  }
+  if (ctx.roundRect) { ctx.roundRect(4, 4, 376, 88, 16); } else { ctx.rect(4, 4, 376, 88); }
   ctx.fill();
   ctx.strokeStyle = color || '#34d399';
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  // Text
-  ctx.font = 'bold 34px "Outfit", sans-serif';
+  ctx.font = 'bold 30px "Outfit", sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(message, 192, 48);
+  const maxWidth = 360;
+  const text = message.length > 28 ? message.substring(0, 26) + '…' : message;
+  ctx.fillText(text, 192, 48, maxWidth);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.minFilter = THREE.LinearFilter;
-  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
   const sprite = new THREE.Sprite(spriteMat);
-  sprite.scale.set(4.2, 1.05, 1);
+  sprite.scale.set(3.8, 0.95, 1);
   return sprite;
 }
 
@@ -863,115 +1374,6 @@ function stopOlapAnimation() {
   }
 }
 
-function initOLAP() {
-  // Operation toggle buttons (Rollup, Drill Down, Slice, Dice, Pivot)
-  $$('#olap-op-buttons .olap-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      $$('#olap-op-buttons .olap-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      olapState.operation = btn.dataset.op;
-
-      // Handle operations
-      if (olapState.operation === 'pivot') {
-        // Pivot: transpose X and Z axes for cross-tabulation
-        const temp = olapState.axes.x;
-        olapState.axes.x = olapState.axes.z;
-        olapState.axes.z = temp;
-        if ($('#olap-sel-x')) $('#olap-sel-x').value = olapState.axes.x;
-        if ($('#olap-sel-z')) $('#olap-sel-z').value = olapState.axes.z;
-      } else if (olapState.operation === 'rollup') {
-        // Rollup: roll up month to year or category if available
-        if (olapState.config?.dimensions?.includes('year') && olapState.axes.x === 'month_name') {
-          olapState.axes.x = 'year';
-          if ($('#olap-sel-x')) $('#olap-sel-x').value = 'year';
-        }
-      } else if (olapState.operation === 'drilldown') {
-        // Drilldown: decompose year to month
-        if (olapState.config?.dimensions?.includes('month_name') && olapState.axes.x === 'year') {
-          olapState.axes.x = 'month_name';
-          if ($('#olap-sel-x')) $('#olap-sel-x').value = 'month_name';
-        }
-      }
-
-      olapState.activeSlice = null;
-      olapState.selectedCell = null;
-      updateAxisHud();
-      load3DCube();
-      loadOlapAnalytics();
-    });
-  });
-
-  // Apply button with duplicate axis validation
-  const btnApply = $('#olap-btn-apply');
-  if (btnApply) {
-    btnApply.addEventListener('click', () => {
-      const x = $('#olap-sel-x')?.value || olapState.axes.x;
-      const y = $('#olap-sel-y')?.value || olapState.axes.y;
-      const z = $('#olap-sel-z')?.value || olapState.axes.z;
-
-      if (x === y || x === z || y === z) {
-        const pill = $('#cube-status-pill');
-        if (pill) {
-          pill.textContent = 'Please choose 3 distinct dimensions for X, Y, and Z axes.';
-          pill.className = 'badge badge-rose';
-        }
-        return;
-      }
-
-      olapState.axes.x = x;
-      olapState.axes.y = y;
-      olapState.axes.z = z;
-      olapState.axes.metric = $('#olap-sel-metric')?.value || olapState.axes.metric;
-      olapState.region = $('#olap-sel-region')?.value || 'All';
-      olapState.category = $('#olap-sel-category')?.value || 'All';
-      olapState.dateFrom = $('#olap-date-from')?.value || '';
-      olapState.dateTo = $('#olap-date-to')?.value || '';
-      olapState.activeSlice = null;
-      olapState.selectedCell = null;
-      updateAxisHud();
-      load3DCube();
-      loadOlapAnalytics();
-    });
-  }
-
-  // Dimension select change listeners with automatic duplicate swap
-  ['#olap-sel-x', '#olap-sel-y', '#olap-sel-z'].forEach((id, idx) => {
-    const el = $(id);
-    if (el) {
-      el.addEventListener('change', (e) => {
-        const key = ['x', 'y', 'z'][idx];
-        const oldVal = olapState.axes[key];
-        const newVal = e.target.value;
-        olapState.axes[key] = newVal;
-
-        // Automatically swap with matching axis to prevent duplicate selection
-        const otherKeys = ['x', 'y', 'z'].filter(k => k !== key);
-        for (const other of otherKeys) {
-          if (olapState.axes[other] === newVal) {
-            olapState.axes[other] = oldVal;
-            const otherEl = $(`#olap-sel-${other}`);
-            if (otherEl) otherEl.value = oldVal;
-          }
-        }
-        updateAxisHud();
-      });
-    }
-  });
-
-  // Reset Camera button
-  const btnReset = $('#olap-btn-reset-cam');
-  if (btnReset) {
-    btnReset.addEventListener('click', () => {
-      if (olapCamera && olapControls) {
-        olapCamera.position.set(12, 10, 15);
-        olapControls.target.set(0, 0, 0);
-        olapControls.update();
-        if (olapCubeGroup) olapCubeGroup.rotation.set(0, 0, 0);
-      }
-    });
-  }
-}
-
 function onOlapTabActive() {
   setTimeout(() => {
     if (!olapInitialized) {
@@ -980,8 +1382,8 @@ function onOlapTabActive() {
       handleOlapResize();
     }
     startOlapAnimation();
-    if (olapState.cubeData && (!olapMeshes || olapMeshes.length === 0)) {
-      renderCubeBlocks(olapState.cubeData);
+    if (olapLastResponse && (!olapMeshes || olapMeshes.length === 0)) {
+      renderCubeBlocks(olapLastResponse);
     }
   }, 60);
 }
@@ -991,17 +1393,15 @@ function initThreeViewport() {
   if (!host) return;
 
   if (typeof THREE === 'undefined') {
-    host.innerHTML = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#94a3b8;text-align:center;padding:2rem;">
-        <p style="font-weight:600;color:#34d399;margin-bottom:0.5rem">Three.js 3D Viewport</p>
-        <p style="font-size:0.85rem">Initializing WebGL engine or loading external assets. The OLAP aggregation table remains fully available.</p>
-      </div>
-    `;
+    host.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#94a3b8;text-align:center;padding:2rem;">
+      <p style="font-weight:600;color:#34d399;margin-bottom:0.5rem">Three.js Loading…</p>
+      <p style="font-size:0.85rem">The OLAP table below is fully available.</p>
+    </div>`;
     return;
   }
 
   const width = Math.max(host.clientWidth || 0, host.parentElement?.clientWidth || 0, 500);
-  const height = Math.max(host.clientHeight || 0, 480);
+  const height = Math.max(host.clientHeight || 0, 440);
 
   olapClock = new THREE.Clock();
   olapScene = new THREE.Scene();
@@ -1019,19 +1419,16 @@ function initThreeViewport() {
   if (typeof THREE.OrbitControls !== 'undefined') {
     olapControls = new THREE.OrbitControls(olapCamera, olapRenderer.domElement);
     olapControls.enableDamping = true;
-    olapControls.dampingFactor = 0.05;
+    olapControls.dampingFactor = 0.08;
     olapControls.target.set(0, 0, 0);
   }
 
   // Lighting
-  const ambient = new THREE.AmbientLight(0xffffff, 0.75);
-  olapScene.add(ambient);
-  const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+  olapScene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
   dirLight.position.set(15, 20, 10);
   olapScene.add(dirLight);
-
-  // Soft bottom fill light
-  const fillLight = new THREE.DirectionalLight(0x10b981, 0.35);
+  const fillLight = new THREE.DirectionalLight(0x10b981, 0.3);
   fillLight.position.set(-10, -15, -10);
   olapScene.add(fillLight);
 
@@ -1043,7 +1440,7 @@ function initThreeViewport() {
   olapCubeGroup = new THREE.Group();
   olapScene.add(olapCubeGroup);
 
-  // Raycasting for interactive hover and click
+  // Raycasting
   olapRaycaster = new THREE.Raycaster();
   olapPointer = new THREE.Vector2();
 
@@ -1056,9 +1453,7 @@ function initThreeViewport() {
 
   if (window.ResizeObserver && host.parentElement) {
     if (olapResizeObserver) olapResizeObserver.disconnect();
-    olapResizeObserver = new ResizeObserver(() => {
-      handleOlapResize();
-    });
+    olapResizeObserver = new ResizeObserver(() => handleOlapResize());
     olapResizeObserver.observe(host.parentElement);
   }
 
@@ -1066,9 +1461,7 @@ function initThreeViewport() {
   updateAxisHud();
   startOlapAnimation();
 
-  if (olapState.cubeData) {
-    renderCubeBlocks(olapState.cubeData);
-  }
+  if (olapLastResponse) renderCubeBlocks(olapLastResponse);
 }
 
 function handleOlapResize() {
@@ -1090,34 +1483,30 @@ function animateOlap() {
 
   if (olapControls) olapControls.update();
 
-  // Subtle idle drift rotation when user is not dragging
-  if (olapCubeGroup && !olapPointerDown) {
-    olapCubeGroup.rotation.y += 0.0016;
-  }
+  // NO idle rotation — it fights with OrbitControls
 
-  // Smooth spring scale animation and breathing pulse
+  // Smooth entrance animation for meshes
   if (olapMeshes && olapMeshes.length > 0) {
     for (let i = 0; i < olapMeshes.length; i++) {
       const m = olapMeshes[i];
       if (!m.userData) continue;
 
-      // Staggered wave entrance
       if (m.userData.elapsed < m.userData.spawnDelay) {
         m.userData.elapsed += delta;
       } else {
         const diff = m.userData.targetScale - m.scale.x;
-        if (Math.abs(diff) > 0.004) {
-          const s = m.scale.x + diff * Math.min(1, delta * 10);
+        if (Math.abs(diff) > 0.003) {
+          const s = m.scale.x + diff * Math.min(1, delta * 8);
           m.scale.set(s, s, s);
         } else if (m.scale.x !== m.userData.targetScale) {
           m.scale.set(m.userData.targetScale, m.userData.targetScale, m.userData.targetScale);
         }
       }
 
-      // Emissive breathing on active non-empty cells
+      // Subtle breathing on active cells
       if (!m.userData.is_empty && m !== hoveredMesh && m.material && m.material.emissive) {
-        const pulse = Math.sin(time * 2.8 + i * 0.2) * 0.06;
-        m.material.emissiveIntensity = Math.max(0.08, m.userData.baseEmissive + pulse);
+        const pulse = Math.sin(time * 2.0 + i * 0.15) * 0.04;
+        m.material.emissiveIntensity = Math.max(0.05, m.userData.baseEmissive + pulse);
       }
     }
   }
@@ -1154,13 +1543,41 @@ function onOlapPointerMove(event) {
 
     if (card && hit.userData) {
       card.style.display = 'block';
-      const left = Math.min(event.clientX - rect.left + 15, rect.width - 240);
-      const top = Math.min(event.clientY - rect.top + 15, rect.height - 80);
+      const left = Math.min(event.clientX - rect.left + 15, rect.width - 260);
+      const top = Math.min(event.clientY - rect.top + 15, rect.height - 90);
       card.style.left = `${Math.max(10, left)}px`;
       card.style.top = `${Math.max(10, top)}px`;
-      const isEmp = Boolean(hit.userData.is_empty);
-      $('#hover-card-amt').textContent = isEmp ? '£0.00 (No transactions)' : money(hit.userData.revenue);
-      $('#hover-card-dims').textContent = `${formatDimName(olapState.axes.x)}: ${hit.userData.x_label} · ${formatDimName(olapState.axes.y)}: ${hit.userData.y_label} · ${formatDimName(olapState.axes.z)}: ${hit.userData.z_label}`;
+
+      const ud = hit.userData;
+      const isEmp = Boolean(ud.is_empty);
+      const rev = parseFloat(ud.revenue || '0');
+
+      const measure = olapState.measure;
+      let amtText;
+      if (isEmp) {
+        amtText = 'No transactions (ghost cell)';
+      } else if (measure === 'revenue') {
+        amtText = money(rev);
+      } else if (measure === 'quantity') {
+        amtText = `${num(ud.quantity || 0)} units`;
+      } else {
+        amtText = `${num(ud.invoices || 0)} invoices`;
+      }
+      $('#hover-card-amt').textContent = amtText;
+
+      const order = olapState.axis_order;
+      const dimParts = order.map(a => {
+        const label = ud.axisLabels?.[a] || ud.coords?.[a] || '?';
+        return `${formatAxisName(a)}: ${label}`;
+      });
+      $('#hover-card-dims').textContent = dimParts.join(' · ');
+
+      const extra = $('#hover-card-extra');
+      if (extra && !isEmp) {
+        extra.textContent = `Rev: ${money(rev)} | Qty: ${num(ud.quantity)} | Inv: ${num(ud.invoices)}`;
+      } else if (extra) {
+        extra.textContent = '';
+      }
     }
   } else {
     onOlapPointerLeave();
@@ -1192,157 +1609,22 @@ function onOlapCanvasClick(event) {
   const intersects = olapRaycaster.intersectObjects(olapMeshes);
   if (intersects.length > 0) {
     const hit = intersects[0].object;
-    olapState.selectedCell = hit.userData;
-
-    // Toggle slice on clicked dimension value
-    if (olapState.activeSlice === hit.userData.x_label) {
-      olapState.activeSlice = null;
-    } else {
-      olapState.activeSlice = hit.userData.x_label;
-    }
-
-    // Animate slice plane: expand matching blocks and dim others
-    olapMeshes.forEach(m => {
-      const match = !olapState.activeSlice || (m.userData.x_label === olapState.activeSlice);
-      m.userData.targetScale = m.userData.is_empty ? 0.3 : (match ? 1.05 : 0.22);
-      if (m.material) {
-        m.material.opacity = m.userData.is_empty ? 0.12 : (match ? 0.95 : 0.07);
-      }
-    });
-
+    const ud = hit.userData;
     const pill = $('#cube-status-pill');
-    if (pill) {
-      pill.textContent = olapState.activeSlice
-        ? `Slice: ${formatDimName(olapState.axes.x)} = "${olapState.activeSlice}" · Selected: ${money(hit.userData.revenue)}`
-        : `Cell: ${hit.userData.x_label} · ${hit.userData.y_label} · ${hit.userData.z_label} (${money(hit.userData.revenue)})`;
+    if (pill && ud) {
+      const order = olapState.axis_order;
+      const dimParts = order.map(a => `${formatAxisName(a)}=${ud.axisLabels?.[a] || ud.coords?.[a] || '?'}`);
+      pill.textContent = `Selected: ${dimParts.join(', ')} | Rev: ${money(parseFloat(ud.revenue || '0'))}`;
     }
   }
 }
 
-async function loadCubeConfig() {
-  try {
-    const params = {};
-    if (state.datasetId) params.dataset_id = state.datasetId;
+// ── Render 3D Blocks ─────────────────────────────────────────────────
 
-    const [cfg, filters] = await Promise.all([
-      api(`${API}/olap/cube-config${q(params)}`),
-      api(`${API}/olap/filters${q(params)}`)
-    ]);
-
-    olapState.config = cfg;
-    const defaults = cfg.defaults || {};
-    olapState.axes.x = defaults.x || (cfg.dimensions && cfg.dimensions[0]) || 'month_name';
-    olapState.axes.y = defaults.y || (cfg.dimensions && cfg.dimensions[1]) || 'country';
-    olapState.axes.z = defaults.z || (cfg.dimensions && cfg.dimensions[2]) || 'day_of_week';
-    olapState.axes.metric = defaults.metric || (cfg.metrics && cfg.metrics[0]) || 'total_revenue';
-
-    // Populate dimension selects
-    const dims = cfg.dimensions || [];
-    ['#olap-sel-x', '#olap-sel-y', '#olap-sel-z'].forEach((selId, idx) => {
-      const el = $(selId);
-      if (!el) return;
-      el.innerHTML = dims.map(d => `<option value="${esc(d)}">${esc(formatDimName(d))}</option>`).join('');
-      el.value = [olapState.axes.x, olapState.axes.y, olapState.axes.z][idx] || (dims[idx] || '');
-    });
-
-    // Populate metrics
-    const selM = $('#olap-sel-metric');
-    if (selM) {
-      selM.innerHTML = (cfg.metrics || ['total_revenue']).map(m => `<option value="${esc(m)}">${esc(formatDimName(m))}</option>`).join('');
-      selM.value = olapState.axes.metric;
-    }
-
-    // Populate region & category filter selects
-    const selR = $('#olap-sel-region');
-    if (selR) {
-      selR.innerHTML = '<option value="All">All Regions</option>' +
-        (filters.regions || []).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
-      selR.value = olapState.region || 'All';
-    }
-    const selC = $('#olap-sel-category');
-    if (selC) {
-      selC.innerHTML = '<option value="All">All Categories</option>' +
-        (filters.categories || []).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-      selC.value = olapState.category || 'All';
-    }
-
-    if (filters.date_from && $('#olap-date-from')) $('#olap-date-from').value = filters.date_from;
-    if (filters.date_to && $('#olap-date-to')) $('#olap-date-to').value = filters.date_to;
-
-    const banner = $('#olap-banner-status');
-    if (banner) banner.textContent = `${dims.length} dimensions available · Ready`;
-
-    updateAxisHud();
-  } catch (err) {
-    console.warn('Could not load cube config:', err);
-  }
-}
-
-async function load3DCube() {
-  const pill = $('#cube-status-pill');
-  try {
-    const params = {
-      x_dim: olapState.axes.x,
-      y_dim: olapState.axes.y,
-      z_dim: olapState.axes.z,
-      metric: olapState.axes.metric,
-      operation: olapState.operation,
-      region: olapState.region,
-      category: olapState.category,
-      block_limit: 4000
-    };
-    if (olapState.dateFrom) params.date_from = olapState.dateFrom;
-    if (olapState.dateTo) params.date_to = olapState.dateTo;
-    if (state.datasetId) params.dataset_id = state.datasetId;
-
-    if (pill) {
-      pill.textContent = 'Updating 3D grid…';
-      pill.className = 'badge badge-green';
-    }
-
-    const cube = await api(`${API}/olap/3d-cube${q(params)}`);
-    olapState.cubeData = cube;
-
-    if (cube.error) {
-      if (pill) {
-        pill.textContent = cube.error;
-        pill.className = 'badge badge-rose';
-      }
-      return;
-    }
-
-    if (pill) pill.className = 'badge badge-green';
-    if ($('#olap-kpi-cells')) $('#olap-kpi-cells').textContent = num(cube.total_blocks);
-    if ($('#olap-kpi-active')) $('#olap-kpi-active').textContent = num(cube.active_blocks);
-
-    const totalRev = (cube.blocks || []).reduce((acc, b) => acc + (b.revenue || 0), 0);
-    if ($('#olap-kpi-revenue')) $('#olap-kpi-revenue').textContent = money(totalRev);
-    if ($('#olap-kpi-metric-sub')) $('#olap-kpi-metric-sub').textContent = `Metric: ${formatDimName(olapState.axes.metric)}`;
-
-    if (pill) {
-      pill.textContent = cube.truncated
-        ? `Rendered ${cube.blocks.length.toLocaleString()} top cells (bounded)`
-        : `Complete grid: ${cube.blocks.length.toLocaleString()} cells (${olapState.operation.toUpperCase()})`;
-    }
-
-    updateAxisHud();
-
-    if (olapInitialized) {
-      renderCubeBlocks(cube);
-    }
-  } catch (err) {
-    console.error('3D cube error:', err);
-    if (pill) {
-      pill.textContent = `Error: ${err.message || 'Cube query failed'}`;
-      pill.className = 'badge badge-rose';
-    }
-  }
-}
-
-function renderCubeBlocks(cube) {
+function renderCubeBlocks(data) {
   if (!olapCubeGroup || typeof THREE === 'undefined') return;
 
-  // Clear existing group and dispose GPU resources
+  // Clear existing
   while (olapCubeGroup.children.length > 0) {
     const obj = olapCubeGroup.children[0];
     if (obj.userData) {
@@ -1351,116 +1633,163 @@ function renderCubeBlocks(cube) {
     }
     if (obj.material) {
       if (Array.isArray(obj.material)) {
-        obj.material.forEach(m => {
-          if (m.map) m.map.dispose();
-          m.dispose();
-        });
+        obj.material.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
       } else {
         if (obj.material.map) obj.material.map.dispose();
         obj.material.dispose();
       }
     }
-    if (obj.geometry) {
-      obj.geometry.dispose();
-    }
+    if (obj.geometry) obj.geometry.dispose();
     olapCubeGroup.remove(obj);
   }
   olapMeshes = [];
   hoveredMesh = null;
 
-  const blocks = cube.blocks || [];
-  const axes = cube.axes || {};
-  const xSize = axes.x_labels ? Math.max(axes.x_labels.length, 1) : 1;
-  const ySize = axes.y_labels ? Math.max(axes.y_labels.length, 1) : 1;
-  const zSize = axes.z_labels ? Math.max(axes.z_labels.length, 1) : 1;
+  const cells = data.cells || [];
+  const axes = data.axes || {};
+  const order = olapState.axis_order;
+  const measure = olapState.measure;
+  const scale = olapState.scale;
+
+  // Build coordinate maps
+  const axisSizes = {};
+  const axisCoordMaps = {};
+  const axisLabelMaps = {};
+  for (const a of order) {
+    const items = axes[a] || [];
+    axisSizes[a] = Math.max(items.length, 1);
+    axisCoordMaps[a] = {};
+    axisLabelMaps[a] = {};
+    items.forEach((item, idx) => {
+      axisCoordMaps[a][item.key] = idx;
+      axisLabelMaps[a][item.key] = item.label;
+    });
+  }
+
+  const xSize = axisSizes[order[0]] || 1;
+  const ySize = axisSizes[order[1]] || 1;
+  const zSize = order.length > 2 ? (axisSizes[order[2]] || 1) : 1;
+
   const largestAxis = Math.max(xSize, ySize, zSize, 1);
   const cellSpacing = 12 / largestAxis;
   const cellSize = cellSpacing * 0.72;
+
+  // Get measure values for scaling
+  const measureValues = cells.map(c => {
+    if (c.is_empty) return 0;
+    if (measure === 'revenue') return parseFloat(c.revenue || '0');
+    if (measure === 'quantity') return c.quantity || 0;
+    return c.invoices || 0;
+  });
+  const maxVal = Math.max(...measureValues, 1);
+
+  function scaleValue(v) {
+    if (v <= 0) return 0;
+    if (scale === 'sqrt') return Math.sqrt(v / maxVal);
+    if (scale === 'log') return Math.log1p(v) / Math.log1p(maxVal);
+    return v / maxVal; // linear
+  }
 
   const halfX = (xSize * cellSpacing) / 2;
   const halfY = (ySize * cellSpacing) / 2;
   const halfZ = (zSize * cellSpacing) / 2;
   const origin = new THREE.Vector3(-halfX - 1.2, -halfY - 1.2, -halfZ - 1.2);
 
-  // ── 3D Color-Coded Axis Arrows & Floating Billboards ────────────────
-  // X Axis (Red #ef4444)
-  const dirX = new THREE.Vector3(1, 0, 0);
-  const lenX = Math.max(6, halfX * 2 + 2.5);
-  const arrowX = new THREE.ArrowHelper(dirX, origin, lenX, 0xef4444, 0.9, 0.45);
-  olapCubeGroup.add(arrowX);
-  const labelX = makeTextSprite(`X: ${formatDimName(olapState.axes.x)}`, '#fca5a5', 'rgba(239, 68, 68, 0.35)');
-  labelX.position.set(origin.x + lenX + 2.4, origin.y, origin.z);
-  olapCubeGroup.add(labelX);
+  // ── Axis Arrows & Labels ──────────────────────────────────────────
+  const axisColors = [0xef4444, 0x10b981, 0x06b6d4];
+  const axisLabelColors = [['#fca5a5', 'rgba(239,68,68,0.35)'], ['#6ee7b7', 'rgba(16,185,129,0.35)'], ['#7dd3fc', 'rgba(6,182,212,0.35)']];
+  const dirs = [new THREE.Vector3(1,0,0), new THREE.Vector3(0,1,0), new THREE.Vector3(0,0,1)];
+  const lengths = [Math.max(6, halfX*2+2.5), Math.max(6, halfY*2+2.5), Math.max(6, halfZ*2+2.5)];
+  const offsets = [
+    new THREE.Vector3(lengths[0]+2.4, 0, 0),
+    new THREE.Vector3(0, lengths[1]+2.2, 0),
+    new THREE.Vector3(0, 0, lengths[2]+2.4),
+  ];
 
-  // Y Axis (Green #10b981)
-  const dirY = new THREE.Vector3(0, 1, 0);
-  const lenY = Math.max(6, halfY * 2 + 2.5);
-  const arrowY = new THREE.ArrowHelper(dirY, origin, lenY, 0x10b981, 0.9, 0.45);
-  olapCubeGroup.add(arrowY);
-  const labelY = makeTextSprite(`Y: ${formatDimName(olapState.axes.y)}`, '#6ee7b7', 'rgba(16, 185, 129, 0.35)');
-  labelY.position.set(origin.x, origin.y + lenY + 2.2, origin.z);
-  olapCubeGroup.add(labelY);
+  for (let i = 0; i < Math.min(3, order.length); i++) {
+    const arrow = new THREE.ArrowHelper(dirs[i], origin, lengths[i], axisColors[i], 0.8, 0.4);
+    olapCubeGroup.add(arrow);
+    const axisName = order[i];
+    const level = olapState.levels[axisName];
+    const labelText = `${['X','Y','Z'][i]}: ${formatAxisName(axisName)} (${formatLevelName(axisName, level)})`;
+    const label = makeTextSprite(labelText, axisLabelColors[i][0], axisLabelColors[i][1]);
+    label.position.set(origin.x + offsets[i].x, origin.y + offsets[i].y, origin.z + offsets[i].z);
+    olapCubeGroup.add(label);
+  }
 
-  // Z Axis (Cyan #06b6d4)
-  const dirZ = new THREE.Vector3(0, 0, 1);
-  const lenZ = Math.max(6, halfZ * 2 + 2.5);
-  const arrowZ = new THREE.ArrowHelper(dirZ, origin, lenZ, 0x06b6d4, 0.9, 0.45);
-  olapCubeGroup.add(arrowZ);
-  const labelZ = makeTextSprite(`Z: ${formatDimName(olapState.axes.z)}`, '#7dd3fc', 'rgba(6, 182, 212, 0.35)');
-  labelZ.position.set(origin.x, origin.y, origin.z + lenZ + 2.4);
-  olapCubeGroup.add(labelZ);
-
-  // ── Block Meshes with Wave Spawn Animation ──────────────────────────
+  // ── Block Meshes ──────────────────────────────────────────────────
   const baseGeo = new THREE.BoxGeometry(cellSize, cellSize, cellSize);
 
-  blocks.forEach((block) => {
-    const xPos = (Number(block.x_coord || 0) - (xSize - 1) / 2) * cellSpacing;
-    const yPos = (Number(block.y_coord || 0) - (ySize - 1) / 2) * cellSpacing;
-    const zPos = (Number(block.z_coord || 0) - (zSize - 1) / 2) * cellSpacing;
+  // Shared highlight material
+  const sharedHighlightMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.7,
+    transparent: false, opacity: 1
+  });
 
-    const intensity = Math.max(0, Math.min(1, Number(block.intensity) || 0));
-    const isEmpty = Boolean(block.is_empty);
+  cells.forEach((cell, idx) => {
+    const coords = cell.coords || {};
+    const xKey = coords[order[0]] || '';
+    const yKey = coords[order[1]] || '';
+    const zKey = order.length > 2 ? (coords[order[2]] || '') : '';
 
-    const isSliceMatch = !olapState.activeSlice || (block.x_label === olapState.activeSlice);
-    const targetScale = isEmpty ? 0.32 : (isSliceMatch ? 1.0 : 0.22);
-    const targetOpacity = isEmpty ? 0.12 : (isSliceMatch ? 0.95 : 0.08);
+    const xIdx = axisCoordMaps[order[0]]?.[xKey] ?? 0;
+    const yIdx = axisCoordMaps[order[1]]?.[yKey] ?? 0;
+    const zIdx = order.length > 2 ? (axisCoordMaps[order[2]]?.[zKey] ?? 0) : 0;
 
-    const hue = isSliceMatch ? 158 : 200;
-    const sat = isEmpty ? 15 : 80;
-    const light = isEmpty ? 14 : Math.round(34 + intensity * 36);
-    const colorStr = `hsl(${hue}, ${sat}%, ${light}%)`;
+    const xPos = (xIdx - (xSize - 1) / 2) * cellSpacing;
+    const yPos = (yIdx - (ySize - 1) / 2) * cellSpacing;
+    const zPos = (zIdx - (zSize - 1) / 2) * cellSpacing;
 
-    const baseEmissive = isEmpty ? 0.04 : (0.15 + intensity * 0.45);
+    const val = measureValues[idx] || 0;
+    const intensity = scaleValue(val);
+    const isEmpty = Boolean(cell.is_empty);
+    const isGrouping = cell.grouping && Object.values(cell.grouping).some(v => v === 1);
+
+    // Color
+    let hue, sat, light, targetOpacity, emissiveColor;
+    if (isEmpty) {
+      hue = 200; sat = 15; light = 14; targetOpacity = 0.1;
+      emissiveColor = 0x021a14;
+    } else if (isGrouping) {
+      hue = 170; sat = 40; light = Math.round(50 + intensity * 20); targetOpacity = 0.85;
+      emissiveColor = 0x0d9488; // teal for subtotals
+    } else {
+      hue = 158; sat = 80; light = Math.round(34 + intensity * 36); targetOpacity = 0.92;
+      emissiveColor = 0x059669;
+    }
+
+    const baseEmissive = isEmpty ? 0.03 : (isGrouping ? 0.3 : (0.12 + intensity * 0.4));
     const origMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorStr),
+      color: new THREE.Color(`hsl(${hue}, ${sat}%, ${light}%)`),
       transparent: true,
       opacity: targetOpacity,
-      emissive: new THREE.Color(isEmpty ? 0x021a14 : (isSliceMatch ? 0x059669 : 0x022c22)),
-      emissiveIntensity: baseEmissive
-    });
-
-    const highlightMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xf59e0b),
-      emissive: new THREE.Color(0xd97706),
-      emissiveIntensity: 0.7,
-      transparent: false,
-      opacity: 1
+      emissive: new THREE.Color(emissiveColor),
+      emissiveIntensity: baseEmissive,
+      depthWrite: !isEmpty, // ghost cells don't write depth
     });
 
     const mesh = new THREE.Mesh(baseGeo, origMat);
     mesh.position.set(xPos, yPos, zPos);
-    // Start collapsed for wave entrance animation
     mesh.scale.set(0.001, 0.001, 0.001);
 
+    const targetScale = isEmpty ? 0.3 : 1.0;
+
     mesh.userData = {
-      ...block,
+      ...cell,
+      axisLabels: {
+        [order[0]]: axisLabelMaps[order[0]]?.[xKey] || xKey,
+        [order[1]]: axisLabelMaps[order[1]]?.[yKey] || yKey,
+      },
       origMaterial: origMat,
-      highlightMaterial: highlightMat,
+      highlightMaterial: sharedHighlightMat,
       targetScale: targetScale,
       baseEmissive: baseEmissive,
-      spawnDelay: (Number(block.x_coord || 0) + Number(block.y_coord || 0) + Number(block.z_coord || 0)) * 0.02,
+      spawnDelay: (xIdx + yIdx + zIdx) * 0.025,
       elapsed: 0
     };
+    if (order.length > 2) {
+      mesh.userData.axisLabels[order[2]] = axisLabelMaps[order[2]]?.[zKey] || zKey;
+    }
 
     olapCubeGroup.add(mesh);
     olapMeshes.push(mesh);
@@ -1469,54 +1798,55 @@ function renderCubeBlocks(cube) {
   // Bounding wireframe
   const boundGeo = new THREE.BoxGeometry(xSize * cellSpacing, ySize * cellSpacing, zSize * cellSpacing);
   const edgesGeo = new THREE.EdgesGeometry(boundGeo);
-  const edgeLine = new THREE.LineSegments(edgesGeo, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 }));
+  const edgeLine = new THREE.LineSegments(edgesGeo, new THREE.LineBasicMaterial({
+    color: 0x10b981, transparent: true, opacity: 0.3
+  }));
   olapCubeGroup.add(edgeLine);
 }
 
-async function loadOlapAnalytics() {
-  const tbody = $('#tbody-olap-records');
-  if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="center placeholder">Computing aggregations…</td></tr>';
+// ── Load Filters ─────────────────────────────────────────────────────
 
+async function loadOlapFilters() {
   try {
-    const params = {
-      operation: olapState.operation,
-      region: olapState.region,
-      category: olapState.category
-    };
-    if (olapState.dateFrom) params.date_from = olapState.dateFrom;
-    if (olapState.dateTo) params.date_to = olapState.dateTo;
-    if (state.datasetId) params.dataset_id = state.datasetId;
+    const data = await api(`${API}/olap/filters`);
+    olapFilterOptions = data;
 
-    const res = await api(`${API}/olap/analytics${q(params)}`);
-    const records = res.data || [];
-
-    if ($('#olap-kpi-op')) $('#olap-kpi-op').textContent = olapState.operation.toUpperCase();
-    if ($('#olap-kpi-records-sub')) $('#olap-kpi-records-sub').textContent = `${records.length} records summarized`;
-    if ($('#olap-records-badge')) $('#olap-records-badge').textContent = `${records.length} rows`;
-    if ($('#olap-table-title')) $('#olap-table-title').textContent = `${olapState.operation.toUpperCase()} Aggregation`;
-
-    if (!records.length) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="center placeholder">${esc(res.message || 'No records found matching filters.')}</td></tr>`;
-      return;
+    // Populate dice controls
+    const yearsEl = $('#olap-dice-years');
+    if (yearsEl && data.years) {
+      yearsEl.innerHTML = data.years.map(y => `<option value="${y}">${y}</option>`).join('');
+    }
+    const countriesEl = $('#olap-dice-countries');
+    if (countriesEl && data.countries) {
+      countriesEl.innerHTML = data.countries.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    }
+    const productsEl = $('#olap-dice-products');
+    if (productsEl && data.products) {
+      productsEl.innerHTML = data.products.slice(0, 50).map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
     }
 
-    const totalRev = records.reduce((acc, r) => acc + (r.revenue || 0), 0);
-    if (tbody) {
-      tbody.innerHTML = records.map(r => {
-        const share = totalRev > 0 ? ((r.revenue / totalRev) * 100).toFixed(1) : '0.0';
-        return `
-          <tr>
-            <td style="font-weight:600">${esc(r.label || r.region || '—')}</td>
-            <td>${money(r.revenue)}</td>
-            <td>${num(r.orders)}</td>
-            <td><span class="badge badge-green">${share}%</span></td>
-          </tr>
-        `;
-      }).join('');
-    }
+    // Banner
+    const banner = $('#olap-banner-status');
+    if (banner) banner.textContent = `${data.countries?.length || 0} countries · ${data.years?.length || 0} years · Ready`;
+
   } catch (err) {
-    if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="center placeholder" style="color:var(--rose-600)">Aggregation error: ${esc(err.message)}</td></tr>`;
+    console.warn('Failed to load OLAP filters:', err);
   }
+}
+
+// ── Legacy Config Loader (for initial load) ──────────────────────────
+
+async function loadCubeConfig() {
+  await loadOlapFilters();
+  await olapRefresh();
+}
+
+async function load3DCube() {
+  // Now handled by olapRefresh()
+}
+
+async function loadOlapAnalytics() {
+  // Now handled by olapRefresh()
 }
 
 // ══════════════════════════════════════════════════════════════════════

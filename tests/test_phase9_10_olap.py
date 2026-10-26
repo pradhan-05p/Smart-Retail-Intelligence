@@ -137,6 +137,25 @@ def test_olap_invalid_date_range_rejected():
     assert exc_info.value.status_code == 422
 
 
+def test_olap_empty_date_strings_are_ignored():
+    """Empty or sentinel query-date values should not crash the cube or analytics endpoints."""
+    engine = OLAPEngine()
+
+    result = engine.get_3d_olap_data(
+        x_dim="month_name",
+        y_dim="country",
+        z_dim="day_of_week",
+        metric="total_revenue",
+        date_from="",
+        date_to="null",
+    )
+    assert result["blocks"]
+    assert result["operation"] == "rollup"
+
+    analytics = engine.get_olap_data(operation="rollup", date_from="", date_to="none")
+    assert analytics["records_count"] > 0
+
+
 # ─── API Integration Tests ───────────────────────────────────────────────────
 
 def test_api_olap_endpoints():

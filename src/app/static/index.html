@@ -300,165 +300,270 @@
     <!-- ═══ PANE: 3D OLAP Cube ═════════════════════════════════════ -->
     <section id="pane-olap" class="tab-pane">
       <div class="banner">
-        <span>Interactive 3D OLAP Cube &amp; Multidimensional Aggregation: <strong id="olap-banner-status">Loading cube metadata…</strong></span>
-        <span class="badge badge-green" id="olap-badge">OLAP 3D Model Cube</span>
+        <span>Interactive 3D OLAP Cube &amp; Multidimensional Aggregation: <strong id="olap-banner-status">Loading…</strong></span>
+        <span class="badge badge-green" id="olap-badge">Star Schema OLAP</span>
       </div>
 
-      <!-- KPI row for OLAP -->
+      <!-- Breadcrumb / Status Bar -->
+      <div id="olap-breadcrumb" style="background:var(--slate-50);border:1px solid var(--border-light);border-radius:var(--radius-sm);padding:0.5rem 1rem;margin-bottom:0.75rem;font-size:0.82rem;font-weight:500;color:var(--text-secondary);display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <span style="font-weight:700;color:var(--emerald-700);">Path:</span>
+        <span id="olap-breadcrumb-text">Time: Year | Geo: Country | Product: All</span>
+        <span style="margin-left:auto;display:flex;gap:0.4rem;">
+          <button id="olap-btn-undo" class="btn btn-sm btn-secondary" title="Undo last operation" disabled style="font-size:0.72rem;padding:0.2rem 0.5rem;">↩ Undo</button>
+          <button id="olap-btn-reset" class="btn btn-sm btn-secondary" title="Reset cube: show the whole rolled-up complete cube with all data" style="font-size:0.72rem;padding:0.2rem 0.5rem;font-weight:600;">⟲ Reset Cube</button>
+        </span>
+      </div>
+
+      <!-- KPI row -->
       <div class="row">
         <div class="col-quarter"><div class="kpi">
-          <span class="kpi-label">Cube Volume</span>
-          <span class="kpi-value" id="olap-kpi-cells">—</span>
-          <span class="kpi-sub">Total coordinate cells</span>
-        </div></div>
-        <div class="col-quarter"><div class="kpi">
-          <span class="kpi-label">Active Cells</span>
-          <span class="kpi-value" id="olap-kpi-active">—</span>
-          <span class="kpi-sub">Non-zero transactions</span>
-        </div></div>
-        <div class="col-quarter"><div class="kpi">
-          <span class="kpi-label">Cube Total Value</span>
+          <span class="kpi-label">Grand Total</span>
           <span class="kpi-value" id="olap-kpi-revenue">—</span>
-          <span class="kpi-sub" id="olap-kpi-metric-sub">Sum of selected measure</span>
+          <span class="kpi-sub" id="olap-kpi-metric-sub">Revenue (£)</span>
         </div></div>
         <div class="col-quarter"><div class="kpi">
-          <span class="kpi-label">Current View</span>
-          <span class="kpi-value" id="olap-kpi-op">ROLLUP</span>
-          <span class="kpi-sub" id="olap-kpi-records-sub">0 records summarized</span>
+          <span class="kpi-label">Invoices</span>
+          <span class="kpi-value" id="olap-kpi-invoices">—</span>
+          <span class="kpi-sub">Distinct orders</span>
+        </div></div>
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Visible Cells</span>
+          <span class="kpi-value" id="olap-kpi-cells">—</span>
+          <span class="kpi-sub" id="olap-kpi-cells-sub">Active / total in view</span>
+        </div></div>
+        <div class="col-quarter"><div class="kpi">
+          <span class="kpi-label">Current Operation</span>
+          <span class="kpi-value" id="olap-kpi-op" style="font-size:0.95rem;">READY</span>
+          <span class="kpi-sub" id="olap-kpi-records-sub">—</span>
         </div></div>
       </div>
 
-      <!-- OLAP Multidimensional Controls -->
-      <div class="card" style="margin-bottom: 1.25rem;">
-        <div class="card-header" style="flex-wrap:wrap; gap:0.75rem;">
-          <span class="card-title">OLAP Multidimensional Controls</span>
-          <div class="olap-op-buttons" id="olap-op-buttons">
-            <button class="btn btn-sm olap-btn active" data-op="rollup">Rollup</button>
-            <button class="btn btn-sm olap-btn" data-op="drilldown">Drill Down</button>
-            <button class="btn btn-sm olap-btn" data-op="slice">Slice</button>
-            <button class="btn btn-sm olap-btn" data-op="dice">Dice</button>
-            <button class="btn btn-sm olap-btn" data-op="pivot">Pivot</button>
-          </div>
-        </div>
-        <div class="row" style="margin-bottom:0.75rem;">
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:flex;align-items:center;gap:0.35rem">
-              <span class="axis-pill x-pill">X (Red)</span> X-Axis Dimension
-            </label>
-            <select id="olap-sel-x" class="form-input"></select>
-          </div>
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:flex;align-items:center;gap:0.35rem">
-              <span class="axis-pill y-pill">Y (Green)</span> Y-Axis Dimension
-            </label>
-            <select id="olap-sel-y" class="form-input"></select>
-          </div>
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:flex;align-items:center;gap:0.35rem">
-              <span class="axis-pill z-pill">Z (Blue)</span> Z-Axis Dimension
-            </label>
-            <select id="olap-sel-z" class="form-input"></select>
-          </div>
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:block">Target Measure</label>
-            <select id="olap-sel-metric" class="form-input"></select>
+      <!-- OLAP Controls Card -->
+      <div class="card" style="margin-bottom:1rem;">
+        <div class="card-header" style="flex-wrap:wrap;gap:0.6rem;">
+          <span class="card-title">OLAP Operations</span>
+          <div class="olap-op-buttons" id="olap-op-buttons" style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-sm olap-btn active" data-op="rollup" title="Climb up hierarchy (aggregate)">▲ Roll-Up</button>
+            <button class="btn btn-sm olap-btn" data-op="drilldown" title="Descend into detail">▼ Drill-Down</button>
+            <button class="btn btn-sm olap-btn" data-op="slice" title="Fix one dimension to a single value">◫ Slice</button>
+            <button class="btn btn-sm olap-btn" data-op="dice" title="Filter multiple dimensions">▣ Dice</button>
+            <button class="btn btn-sm olap-btn" data-op="pivot" title="Swap axes">⇄ Pivot</button>
+            <button class="btn btn-sm olap-btn" data-op="cube" title="Toggle CUBE subtotals">∑ CUBE</button>
+            <button class="btn btn-sm btn-secondary" id="olap-btn-reset-cube" title="Reset cube: show the whole rolled-up complete cube with all data" style="font-weight:600;margin-left:0.5rem;background:#f0fdf4;border-color:#10b981;color:#047857;">⟲ Reset Cube</button>
           </div>
         </div>
 
-        <!-- Slice, Filter, and View Actions -->
-        <div class="row" style="padding-top:0.75rem; border-top:1px solid var(--border-light); align-items:flex-end;">
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:block">Region / Country Filter</label>
-            <select id="olap-sel-region" class="form-input"><option value="All">All Regions</option></select>
+        <!-- Operation-specific controls (shown/hidden by JS) -->
+        <div id="olap-op-controls" style="padding:0.6rem 0;">
+          <!-- Roll-Up / Drill-Down controls -->
+          <div id="olap-ctrl-hierarchy" class="olap-ctrl-panel" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+            <div>
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Target Axis</label>
+              <select id="olap-hierarchy-axis" class="form-input" style="min-width:120px;">
+                <option value="time">Time</option>
+                <option value="geo">Geography</option>
+                <option value="product">Product</option>
+              </select>
+            </div>
+            <div id="olap-drilldown-member-wrap" style="display:none;">
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Drill into member</label>
+              <select id="olap-drilldown-member" class="form-input" style="min-width:140px;">
+                <option value="">Select…</option>
+              </select>
+            </div>
+            <button id="olap-btn-exec-hierarchy" class="btn btn-primary btn-sm">Apply</button>
+            <span id="olap-hierarchy-hint" style="font-size:0.78rem;color:var(--text-muted);font-style:italic;"></span>
           </div>
-          <div class="col-quarter">
-            <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:block">Category Filter</label>
-            <select id="olap-sel-category" class="form-input"><option value="All">All Categories</option></select>
+
+          <!-- Slice controls -->
+          <div id="olap-ctrl-slice" class="olap-ctrl-panel" style="display:none;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+            <div>
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Slice Axis</label>
+              <select id="olap-slice-axis" class="form-input" style="min-width:120px;">
+                <option value="time">Time</option>
+                <option value="geo">Geography</option>
+                <option value="product">Product</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Value</label>
+              <select id="olap-slice-value" class="form-input" style="min-width:160px;">
+                <option value="">Select…</option>
+              </select>
+            </div>
+            <button id="olap-btn-exec-slice" class="btn btn-primary btn-sm">Slice</button>
           </div>
-          <div class="col-quarter">
-            <div style="display:flex; gap:0.5rem;">
-              <div style="flex:1;">
-                <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:block">Date From</label>
-                <input type="date" id="olap-date-from" class="form-input">
-              </div>
-              <div style="flex:1;">
-                <label class="form-label" style="font-size:0.78rem;font-weight:600;color:var(--text-muted);margin-bottom:0.25rem;display:block">Date To</label>
-                <input type="date" id="olap-date-to" class="form-input">
-              </div>
+
+          <!-- Dice controls -->
+          <div id="olap-ctrl-dice" class="olap-ctrl-panel" style="display:none;gap:0.5rem;flex-wrap:wrap;">
+            <div style="flex:1;min-width:140px;">
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Years</label>
+              <select id="olap-dice-years" class="form-input" multiple style="height:72px;"></select>
+            </div>
+            <div style="flex:1;min-width:140px;">
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Countries</label>
+              <select id="olap-dice-countries" class="form-input" multiple style="height:72px;"></select>
+            </div>
+            <div style="flex:1;min-width:140px;">
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Products (top by revenue)</label>
+              <select id="olap-dice-products" class="form-input" multiple style="height:72px;"></select>
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button id="olap-btn-exec-dice" class="btn btn-primary btn-sm">Apply Dice</button>
             </div>
           </div>
-          <div class="col-quarter" style="display:flex; gap:0.5rem;">
-            <button id="olap-btn-apply" class="btn btn-primary" style="flex:1;">Update Cube</button>
-            <button id="olap-btn-reset-cam" class="btn btn-secondary" title="Reset 3D Camera">Reset View</button>
+
+          <!-- Pivot controls -->
+          <div id="olap-ctrl-pivot" class="olap-ctrl-panel" style="display:none;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+            <div>
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Swap Axis 1</label>
+              <select id="olap-pivot-a" class="form-input" style="min-width:110px;">
+                <option value="time">Time (X)</option>
+                <option value="geo">Geo (Y)</option>
+                <option value="product">Product (Z)</option>
+              </select>
+            </div>
+            <span style="font-size:1.2rem;padding-bottom:0.3rem;">⇄</span>
+            <div>
+              <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Swap Axis 2</label>
+              <select id="olap-pivot-b" class="form-input" style="min-width:110px;">
+                <option value="time">Time (X)</option>
+                <option value="geo" selected>Geo (Y)</option>
+                <option value="product">Product (Z)</option>
+              </select>
+            </div>
+            <button id="olap-btn-exec-pivot" class="btn btn-primary btn-sm">Pivot</button>
+          </div>
+
+          <!-- CUBE controls -->
+          <div id="olap-ctrl-cube" class="olap-ctrl-panel" style="display:none;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:0.82rem;color:var(--text-secondary);">Toggle GROUP BY CUBE subtotals. Adds "All" slabs at axis ends for marginal totals.</span>
+            <button id="olap-btn-exec-cube" class="btn btn-primary btn-sm">Toggle Subtotals</button>
+            <span id="olap-cube-status" class="badge badge-green" style="display:none;">Subtotals ON</span>
+          </div>
+        </div>
+
+        <!-- Measure, Scale, Grain, Top-N row -->
+        <div class="row" style="padding-top:0.6rem;border-top:1px solid var(--border-light);align-items:flex-end;gap:0.5rem;flex-wrap:wrap;">
+          <div style="flex:1;min-width:130px;">
+            <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Time Grain</label>
+            <select id="olap-sel-time-level" class="form-input">
+              <option value="year" selected>Year (3)</option>
+              <option value="quarter">Quarter (4)</option>
+              <option value="month">Month (7–12)</option>
+              <option value="all">All Time (1)</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:140px;">
+            <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Product Dimension</label>
+            <select id="olap-sel-prod-level" class="form-input">
+              <option value="product" selected>Top SKUs (3D Volumetric)</option>
+              <option value="all">All Products (2D Flat)</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:110px;">
+            <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Top N / Axis</label>
+            <select id="olap-top-n" class="form-input">
+              <option value="4">4 (Compact)</option>
+              <option value="6" selected>6 (Standard · 147–343)</option>
+              <option value="8">8 (Dense · 243–729)</option>
+              <option value="10">10 (Rich · 363–1331)</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:110px;">
+            <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Measure</label>
+            <select id="olap-sel-measure" class="form-input">
+              <option value="revenue" selected>Revenue (£)</option>
+              <option value="quantity">Quantity (units)</option>
+              <option value="invoices">Invoices (count)</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:105px;">
+            <label class="form-label" style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:0.2rem;display:block;">Height Scale</label>
+            <select id="olap-sel-scale" class="form-input">
+              <option value="sqrt" selected>Square Root</option>
+              <option value="log">Logarithmic</option>
+              <option value="linear">Linear</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:0.4rem;align-items:flex-end;">
+            <button id="olap-btn-apply" class="btn btn-primary btn-sm" style="padding:0.4rem 0.8rem;font-weight:600;">Update Cube</button>
+            <button id="olap-btn-reset-cam" class="btn btn-secondary btn-sm" title="Reset 3D Camera" style="padding:0.4rem 0.6rem;">🎥</button>
           </div>
         </div>
       </div>
 
-      <!-- 3D Viewport & Aggregates Table Split -->
+      <!-- 3D Viewport + Table/Info Split -->
       <div class="row">
         <div class="col-half">
-          <div class="card" style="height: 540px; display: flex; flex-direction: column;">
-            <div class="card-header">
-              <span class="card-title">Interactive 3D OLAP Cube Viewport</span>
-              <span class="badge badge-green" id="cube-status-pill">3D Voxel View</span>
+          <div class="card" style="height:560px;display:flex;flex-direction:column;">
+            <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="card-title">3D OLAP Cube</span>
+              <div style="display:flex;align-items:center;gap:0.4rem;">
+                <button id="olap-btn-viewport-reset" class="btn btn-sm btn-secondary" title="Reset cube: show the whole rolled-up complete cube with all data" style="font-size:0.72rem;padding:0.2rem 0.5rem;font-weight:600;">⟲ Reset Cube</button>
+                <span class="badge badge-green" id="cube-status-pill">Ready</span>
+              </div>
             </div>
-            <div id="olap-viewport-container" class="olap-viewport-container" style="flex:1; position:relative; overflow:hidden; border-radius:0 0 var(--radius) var(--radius); background: #061e1b;">
-              <div id="olap-canvas-host" style="width:100%; height:100%;"></div>
+            <div id="olap-viewport-container" class="olap-viewport-container" style="flex:1;position:relative;overflow:hidden;border-radius:0 0 var(--radius) var(--radius);background:#061e1b;">
+              <div id="olap-canvas-host" style="width:100%;height:100%;"></div>
 
-              <!-- HUD Badges for Which Axis Represents What -->
               <div id="cube-axis-hud" class="cube-axis-hud">
-                <div class="axis-badge axis-x" title="X-Axis: Horizontal (Red)">
-                  <span class="axis-pill x-pill">X-Axis</span>
-                  <span class="axis-name" id="hud-axis-x">Month Name</span>
-                </div>
-                <div class="axis-badge axis-y" title="Y-Axis: Vertical (Green)">
-                  <span class="axis-pill y-pill">Y-Axis</span>
-                  <span class="axis-name" id="hud-axis-y">Country</span>
-                </div>
-                <div class="axis-badge axis-z" title="Z-Axis: Depth (Blue)">
-                  <span class="axis-pill z-pill">Z-Axis</span>
-                  <span class="axis-name" id="hud-axis-z">Day Of Week</span>
-                </div>
+                <div class="axis-badge axis-x" title="X-Axis"><span class="axis-pill x-pill">X</span> <span class="axis-name" id="hud-axis-x">Time</span></div>
+                <div class="axis-badge axis-y" title="Y-Axis"><span class="axis-pill y-pill">Y</span> <span class="axis-name" id="hud-axis-y">Geography</span></div>
+                <div class="axis-badge axis-z" title="Z-Axis"><span class="axis-pill z-pill">Z</span> <span class="axis-name" id="hud-axis-z">Product</span></div>
               </div>
 
               <div id="olap-hover-card" class="olap-hover-card" style="display:none;">
                 <div class="hover-amt" id="hover-card-amt">£0.00</div>
                 <div class="hover-dims" id="hover-card-dims">X | Y | Z</div>
+                <div class="hover-extra" id="hover-card-extra" style="font-size:0.72rem;color:#94a3b8;margin-top:2px;"></div>
               </div>
               <div class="cube-legend">
-                <span>Min</span>
-                <div class="legend-bar"></div>
-                <span>Max Revenue</span>
+                <span>Min</span><div class="legend-bar"></div><span id="legend-max-label">Max Revenue</span>
               </div>
-              <div class="cube-hint">
-                <span>Left click + drag: Rotate · Right click: Pan · Scroll: Zoom</span>
+              <div class="cube-hint"><span>Drag: Rotate · Right-click: Pan · Scroll: Zoom · Click cell: Select</span></div>
+
+              <!-- Loading overlay -->
+              <div id="olap-loading-overlay" style="display:none;position:absolute;inset:0;background:rgba(6,30,27,0.6);z-index:10;display:none;align-items:center;justify-content:center;">
+                <div style="color:#34d399;font-weight:600;font-size:0.9rem;">Querying…</div>
               </div>
             </div>
           </div>
         </div>
-        <div class="col-half">
-          <div class="card" style="height: 540px; display: flex; flex-direction: column;">
+        <div class="col-half" style="display:flex;flex-direction:column;gap:0.75rem;">
+          <!-- Aggregation table -->
+          <div class="card" style="flex:1;display:flex;flex-direction:column;max-height:320px;">
             <div class="card-header">
-              <span class="card-title" id="olap-table-title">Aggregation Records</span>
+              <span class="card-title" id="olap-table-title">Aggregation Table</span>
               <span class="badge" id="olap-records-badge">0 rows</span>
             </div>
-            <div class="table-wrap" style="flex:1; overflow-y:auto;">
+            <div class="table-wrap" style="flex:1;overflow-y:auto;">
               <table class="tbl">
-                <thead>
-                  <tr>
-                    <th>Dimension / Label</th>
-                    <th>Revenue</th>
-                    <th>Orders</th>
-                    <th>Share</th>
-                  </tr>
+                <thead id="olap-table-head">
+                  <tr><th>Time</th><th>Geography</th><th>Revenue</th><th>Qty</th><th>Invoices</th></tr>
                 </thead>
                 <tbody id="tbody-olap-records">
-                  <tr><td colspan="4" class="center placeholder">Loading aggregations…</td></tr>
+                  <tr><td colspan="5" class="center placeholder">Loading…</td></tr>
                 </tbody>
               </table>
             </div>
           </div>
+          <!-- Info / SQL Panel -->
+          <div class="card" style="max-height:230px;display:flex;flex-direction:column;">
+            <div class="card-header">
+              <span class="card-title">Info &amp; SQL</span>
+              <span class="badge badge-blue" id="olap-engine-badge">Engine</span>
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:0.5rem;">
+              <div id="olap-info-text" style="font-size:0.78rem;color:var(--text-secondary);margin-bottom:0.4rem;">Select an operation to see details.</div>
+              <pre id="olap-sql-display" style="font-size:0.7rem;background:var(--slate-50);border:1px solid var(--border-light);border-radius:var(--radius-sm);padding:0.5rem;overflow-x:auto;white-space:pre-wrap;max-height:120px;color:var(--text-primary);margin:0;">-- SQL will appear here</pre>
+            </div>
+          </div>
         </div>
+      </div>
+      <!-- Revenue footnote -->
+      <div style="margin-top:0.5rem;font-size:0.72rem;color:var(--text-muted);font-style:italic;text-align:center;">
+        Revenue is recorded revenue before returns (cancelled invoices are removed but the original sale stays), not profit. Data: Dec 2009 – 9 Dec 2011.
       </div>
     </section>
 

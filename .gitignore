@@ -60,3 +60,6 @@ outputs/cache/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Local run notes
+howtorun.md
