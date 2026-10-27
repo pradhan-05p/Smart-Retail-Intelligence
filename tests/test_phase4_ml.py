@@ -232,3 +232,52 @@ def test_api_analytics_endpoints_rfm_and_repeat_purchase(retail_dataset):
     assert bad.status_code == 422
     extra = client.post(f"{settings.API_V1_STR}/analytics/rfm/run", json={"dataset_id": retail_dataset, "file_path": "x"})
     assert extra.status_code == 422
+
+
+def test_rfm_recency_guardrail_and_segment_cards_match_assignments():
+    """Every customer with recency > 180d is At Risk/Hibernating, and cards are built from final labels."""
+    rng = np.random.default_rng(0)
+    rows = []
+    base = pd.Timestamp("2024-01-01")
+    for c in range(300):
+        for _ in range(rng.integers(1, 6)):
+            rows.append({"invoice_no": f"I{len(rows)}", "customer_id": f"C{c}",
+                         "invoice_date": base + pd.Timedelta(days=int(rng.integers(0, 400))),
+                         "quantity": 1, "total_revenue": float(rng.uniform(5, 500))})
+    # a cancellation-only customer has no purchase and is excluded, not clustered
+    rows.append({"invoice_no": "C999", "customer_id": "CX", "invoice_date": base, "quantity": -1, "total_revenue": -50.0})
+    engine = RFMEngine(pd.DataFrame(rows))
+    result = engine.run_rfm_clustering(k=4)
+    rfm_meta = result["model_metadata"]
+    assert rfm_meta["eligibility"]["excluded_no_purchase_customers"] == 1
+    assert rfm_meta["total_customers_clustered"] == 300
+
+    rfm = engine.compute_rfm_table()
+    assert len(rfm) == 300
+    assigned = {a["customer_id"]: a for a in result["sample_customer_assignments"]}
+    for a in assigned.values():
+        if a["recency"] > 180:
+            assert a["segment_name"] in ("At Risk", "Hibernating / Inactive")
+    assert sum(s["customer_count"] for s in result["segments"]) == 300
+    names = [s["segment_name"] for s in result["segments"]]
+    assert len(names) == len(set(names))
+
+
+def test_repeat_purchase_ignores_cancellations_and_reports_undefined_auc(longitudinal_customer_df):
+    """A cancellation in the prediction window is not a repurchase; one-class AUC is None, not 0.5."""
+    engine = RepeatPurchaseML(longitudinal_customer_df)
+    _, y, meta = engine.prepare_features_and_target(prediction_window_days=30)
+    lapsed = next(c for c in ["CUST_001", "CUST_003", "CUST_005"])
+    late = pd.Timestamp(meta["max_date"])
+    extra = pd.DataFrame([{"invoice_no": "C1", "customer_id": lapsed, "invoice_date": late,
+                           "quantity": -1, "unit_price": 10.0, "total_revenue": -10.0}])
+    _, y2, _ = RepeatPurchaseML(pd.concat([longitudinal_customer_df, extra], ignore_index=True)).prepare_features_and_target(30)
+    assert int(y2.sum()) == int(y.sum())
+
+    from src.analytics.repeat_purchase_ml import _auc
+    assert _auc(np.array([1, 1, 1]), np.array([0.2, 0.5, 0.9])) is None
+
+    res = engine.train_and_evaluate()
+    split = res["train_test_split"]
+    assert split["train_positive"] + split["train_negative"] == split["train_samples"]
+    assert ("Stratified" in split["evaluation_method"]) == split["stratified"]

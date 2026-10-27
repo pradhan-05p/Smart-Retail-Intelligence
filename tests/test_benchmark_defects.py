@@ -57,7 +57,7 @@ def test_defect_4_market_basket_threshold_integrity(benchmark_dataset):
     """Apriori keeps the requested support/confidence (no silent adaptive lowering)."""
     df, roles = _benchmark_frame(benchmark_dataset)
     metadata = MarketBasketEngine(df, roles).mine_rules(
-        min_support=0.03, min_confidence=0.30, sample_size=5000, allow_adaptive_fallback=False)["metadata"]
+        min_support=0.03, min_confidence=0.30, sample_size=5000)["metadata"]
     assert metadata["requested_min_support"] == metadata["effective_min_support"] == 0.03
     assert metadata["requested_min_confidence"] == metadata["effective_min_confidence"] == 0.30
     assert metadata["threshold_adjusted"] is False

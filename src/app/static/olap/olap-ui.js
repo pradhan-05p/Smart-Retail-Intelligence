@@ -46,7 +46,10 @@
     return o;
   }
 
-  const measureText = (measure, m) => Core.formatMeasure(measure, m);
+  // Currency symbol only if the backend's /olap/meta supplies one; otherwise plain numbers.
+  const currency = () => { const s = store && store.getState(); return (s && s.meta && s.meta.currency_symbol) || ''; };
+  const money = v => Core.formatMoney(v, currency());
+  const measureText = (measure, m) => Core.formatMeasure(measure, m, currency());
   function memberRef(m) { return { level: m.level, key: m.key }; }
   function members(result, axis) { return result.axes[axis].members.filter(m => m.kind === 'member'); }
   function levelText(ax) {
@@ -58,7 +61,7 @@
   function init(options) {
     deps = options;
     els = {
-      empty: $('#olap-empty-state'), workspace: $('#olap-workspace'), status: $('#olap-status'),
+      empty: $('#olap-empty-state'), workspace: $('#olap-workspace'),
       alert: $('#olap-alert'), live: $('#olap-live'), opButtons: $('#olap-op-buttons'), opPanel: $('#olap-op-panel'),
       undo: $('#olap-undo'), redo: $('#olap-redo'), reset: $('#olap-reset'), resetView: $('#olap-reset-view'),
       clearFocus: $('#olap-clear-focus'), measure: $('#olap-measure'), size: $('#olap-size-mode'),
@@ -159,6 +162,8 @@
     if (els.customerSearch) els.customerSearch.value = '';
     renderer && renderer.clear();
     lastRendered = { state: null, result: null };
+    clearTimeout(ui.searchTimer);
+    ui.searchSeq += 1;  // drop any in-flight search (and its error) from the previous dataset
     store.setDataset(id);
   }
 
@@ -321,7 +326,7 @@
       const box = h('input', { type: 'checkbox', id });
       box.checked = ui.customerPick.has(c.key);
       box.addEventListener('change', () => { if (box.checked) ui.customerPick.add(c.key); else ui.customerPick.delete(c.key); });
-      els.customerResults.append(h('li', {}, box, h('label', { for: id }, `${c.label} · ${Core.formatMoney(c.revenue)} · ${Core.formatCount(c.invoices)} invoices`)));
+      els.customerResults.append(h('li', {}, box, h('label', { for: id }, `${c.label} · ${money(c.revenue)} · ${Core.formatCount(c.invoices)} invoices`)));
     }
     els.customerApply.disabled = !state;
   }
@@ -540,7 +545,7 @@
     const scope = sel ? `${sel.kind === 'slice' ? 'Slice' : 'Dice'}: ${sel.label}` : (state.customers.length ? 'Customer filter applied' : 'All loaded lines');
     clear(els.kpis).append(
       kpi(`${Core.MEASURE_LABELS[state.measure]} (${sel ? 'selection' : 'grand total'})`, measureText(state.measure, t), scope),
-      kpi('Revenue', Core.formatMoney(t.revenue), 'SUM(total_revenue)'),
+      kpi('Revenue', money(t.revenue), 'SUM(total_revenue)'),
       kpi('Quantity', Core.formatQuantity(t.quantity), 'SUM(quantity)'),
       kpi('Invoices', Core.formatCount(t.invoices), 'COUNT(DISTINCT invoice_no)'),
       kpi('Cells', `${result.grid.observed.toLocaleString()} / ${result.grid.base_cells.toLocaleString()}`, `with sales / in view · ${result.grid.missing.toLocaleString()} empty`),
@@ -583,7 +588,7 @@
 
   function cellTd(measure, v, cls) {
     if (!v) return h('td', { class: `num olap-td-empty ${cls || ''}`, title: 'No transactions' }, '·');
-    return h('td', { class: `num ${cls || ''}`, title: `Revenue ${Core.formatMoney(v.revenue)} · Quantity ${Core.formatQuantity(v.quantity)} · Invoices ${Core.formatCount(v.invoices)} · Lines ${Core.formatCount(v.lines)}` },
+    return h('td', { class: `num ${cls || ''}`, title: `Revenue ${money(v.revenue)} · Quantity ${Core.formatQuantity(v.quantity)} · Invoices ${Core.formatCount(v.invoices)} · Lines ${Core.formatCount(v.lines)}` },
       measureText(measure, v));
   }
 
@@ -607,7 +612,7 @@
 
   function formatCheckValue(measure, key, v) {
     if (v === null || v === undefined) return '—';
-    if (typeof v === 'string' && (measure === 'revenue' || /revenue/.test(key))) return `${Core.formatMoney(v)} (exact ${v})`;
+    if (typeof v === 'string' && (measure === 'revenue' || /revenue/.test(key))) return `${money(v)} (exact ${v})`;
     if (typeof v === 'string' && (measure === 'quantity' || /quantity/.test(key))) return Core.formatQuantity(v);
     return typeof v === 'number' ? Core.formatCount(v) : String(v);
   }
@@ -631,7 +636,7 @@
         h('thead', {}, h('tr', {}, ['Parent', 'Children', 'Revenue (parent)', 'Revenue (Σ children)', 'Quantity (parent / Σ)', 'Invoices (parent / Σ children)', ''].map(x => h('th', { scope: 'col' }, x)))));
       const tb = h('tbody');
       rec.rows.slice(0, 12).forEach(r => tb.append(h('tr', {}, h('th', { scope: 'row' }, r.parent_label), h('td', { class: 'num' }, String(r.children)),
-        h('td', { class: 'num' }, Core.formatMoney(r.revenue.parent)), h('td', { class: 'num' }, Core.formatMoney(r.revenue.children_sum)),
+        h('td', { class: 'num' }, money(r.revenue.parent)), h('td', { class: 'num' }, money(r.revenue.children_sum)),
         h('td', { class: 'num' }, `${Core.formatQuantity(r.quantity.parent)} / ${Core.formatQuantity(r.quantity.children_sum)}`),
         h('td', { class: 'num' }, `${Core.formatCount(r.invoices.parent)} / ${Core.formatCount(r.invoices.children_sum)}`),
         h('td', {}, r.passed ? '✓' : '✗'))));
@@ -697,12 +702,12 @@
       tip.append(h('div', { class: 'olap-tip-empty' }, 'No transactions recorded for this combination.'));
     } else {
       tip.append(
-        h('div', { class: 'olap-tip-row' }, h('span', {}, 'Revenue'), h('strong', {}, Core.formatMoney(cell.revenue))),
+        h('div', { class: 'olap-tip-row' }, h('span', {}, 'Revenue'), h('strong', {}, money(cell.revenue))),
         h('div', { class: 'olap-tip-row' }, h('span', {}, 'Quantity'), h('strong', {}, Core.formatQuantity(cell.quantity))),
         h('div', { class: 'olap-tip-row' }, h('span', {}, 'Invoices'), h('strong', {}, Core.formatCount(cell.invoices))),
         h('div', { class: 'olap-tip-row' }, h('span', {}, 'Lines'), h('strong', {}, Core.formatCount(cell.lines))));
       if (Number(cell[snap.state.measure]) === 0) tip.append(h('div', { class: 'olap-tip-empty' }, 'Observed lines net to zero.'));
-      tip.append(h('div', { class: 'olap-tip-hint' }, cell.kind === 'base' ? 'Click to focus · double-click the time member to drill' : 'Click to focus the cells it adds up'));
+      tip.append(h('div', { class: 'olap-tip-hint' }, cell.kind === 'base' ? 'Click to focus · then use Drill in the Focus bar' : 'Click to focus the cells it adds up'));
     }
     tip.hidden = false;
     const x = Math.min(at.x + 14, at.w - tip.offsetWidth - 8);

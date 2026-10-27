@@ -58,23 +58,23 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
         Overview &amp; EDA
       </button>
-      <button class="tab-btn" data-tab="pane-audit" id="tab-audit" role="tab" aria-controls="pane-audit" aria-selected="false">
+      <button class="tab-btn" data-tab="pane-audit" id="tab-audit" role="tab" aria-controls="pane-audit" aria-selected="false" tabindex="-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
         Data Quality &amp; Audit
       </button>
-      <button class="tab-btn" data-tab="pane-rfm" id="tab-rfm" role="tab" aria-controls="pane-rfm" aria-selected="false">
+      <button class="tab-btn" data-tab="pane-rfm" id="tab-rfm" role="tab" aria-controls="pane-rfm" aria-selected="false" tabindex="-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         Customer Segments
       </button>
-      <button class="tab-btn" data-tab="pane-ml" id="tab-ml" role="tab" aria-controls="pane-ml" aria-selected="false">
+      <button class="tab-btn" data-tab="pane-ml" id="tab-ml" role="tab" aria-controls="pane-ml" aria-selected="false" tabindex="-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
         Repeat Purchase ML
       </button>
-      <button class="tab-btn" data-tab="pane-basket" id="tab-basket" role="tab" aria-controls="pane-basket" aria-selected="false">
+      <button class="tab-btn" data-tab="pane-basket" id="tab-basket" role="tab" aria-controls="pane-basket" aria-selected="false" tabindex="-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
         Market Basket
       </button>
-      <button class="tab-btn" data-tab="pane-olap" id="tab-olap" role="tab" aria-controls="pane-olap" aria-selected="false">
+      <button class="tab-btn" data-tab="pane-olap" id="tab-olap" role="tab" aria-controls="pane-olap" aria-selected="false" tabindex="-1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
         3D OLAP Cube
       </button>
@@ -96,10 +96,14 @@
 
     <!-- ═══ PANE: Overview & EDA ═══════════════════════════════════ -->
     <section id="pane-eda" class="tab-pane active" role="tabpanel" aria-labelledby="tab-eda">
+      <header class="pane-intro">
+        <h2>Overview &amp; exploratory analysis</h2>
+        <p>Revenue, orders, products, regions and timing computed from the selected dataset's warehouse. Amounts are in the source file's currency.</p>
+      </header>
 
       <div class="banner">
         <span>Data Window: <strong id="date-range">Loading…</strong></span>
-        <span id="data-badge" class="badge badge-green">Cleaned &amp; Validated</span>
+        <span id="data-badge" class="badge badge-slate">Loading…</span>
       </div>
 
       <!-- KPI row -->
@@ -107,7 +111,7 @@
         <div class="col-quarter"><div class="kpi">
           <span class="kpi-label">Total Revenue</span>
           <span class="kpi-value" id="kpi-revenue">—</span>
-          <span class="kpi-sub">Completed transactions</span>
+          <span class="kpi-sub" id="kpi-revenue-sub">Completed transactions</span>
         </div></div>
         <div class="col-quarter"><div class="kpi">
           <span class="kpi-label">Units Sold</span>
@@ -146,7 +150,7 @@
             <div class="card-header"><span class="card-title">Monthly Revenue Trends</span></div>
             <div class="table-wrap">
               <table class="tbl">
-                <thead><tr><th>Period</th><th>Revenue</th><th>Share</th><th>Orders</th><th>Growth</th></tr></thead>
+                <thead><tr><th>Period</th><th>Revenue</th><th>Share of total</th><th>Orders</th><th>Growth</th></tr></thead>
                 <tbody id="tbody-trends"><tr><td colspan="5" class="center placeholder">Loading…</td></tr></tbody>
               </table>
             </div>
@@ -206,9 +210,16 @@
 
     <!-- ═══ PANE: RFM Segmentation ═════════════════════════════════ -->
     <section id="pane-rfm" class="tab-pane" role="tabpanel" aria-labelledby="tab-rfm">
+      <header class="pane-intro">
+        <h2>Customer segments (RFM)</h2>
+        <p>Customers clustered by Recency, Frequency and Monetary value with K-Means (k=4); needs customer IDs, timestamps and revenue.</p>
+      </header>
       <div class="banner">
-        <span id="rfm-meta">K-Means (k=4) · StandardScaler · Log Transformed</span>
-        <span class="badge badge-green">Seed 42</span>
+        <span id="rfm-meta">Loading segmentation…</span>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">Method &amp; limitations</span></div>
+        <div id="rfm-method"><p class="placeholder">Loading…</p></div>
       </div>
 
       <div class="row" id="rfm-grid">
@@ -228,6 +239,10 @@
 
     <!-- ═══ PANE: Repeat Purchase ML ═══════════════════════════════ -->
     <section id="pane-ml" class="tab-pane" role="tabpanel" aria-labelledby="tab-ml">
+      <header class="pane-intro">
+        <h2>Repeat purchase prediction</h2>
+        <p>Predicts whether a customer buys again in the next 30 days from history before a cutoff date, compared with a majority-class baseline.</p>
+      </header>
       <div id="ml-container">
         <p class="placeholder">Training classification models…</p>
       </div>
@@ -235,6 +250,10 @@
 
     <!-- ═══ PANE: Market Basket Analysis ═══════════════════════════ -->
     <section id="pane-basket" class="tab-pane" role="tabpanel" aria-labelledby="tab-basket">
+      <header class="pane-intro">
+        <h2>Market basket analysis</h2>
+        <p>Apriori association rules over multi-item invoices, mined with exactly the thresholds you enter. Cancellations and returns are excluded.</p>
+      </header>
 
       <!-- Controls -->
       <div class="card" style="margin-bottom:1rem">
@@ -244,32 +263,34 @@
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;">
           <div>
-            <label style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Support (%)</label>
-            <input type="number" id="inp-support" class="form-input" value="2.0" step="0.5" min="0.1" max="50" style="width:100px">
+            <label for="inp-support" style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Support (%)</label>
+            <input type="number" id="inp-support" class="form-input" value="2.0" step="any" min="0.1" max="50" style="width:100px" aria-describedby="basket-threshold-error">
           </div>
           <div>
-            <label style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Confidence (%)</label>
-            <input type="number" id="inp-confidence" class="form-input" value="30.0" step="5" min="5" max="100" style="width:110px">
+            <label for="inp-confidence" style="font-size:.68rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:.2rem;text-transform:uppercase;letter-spacing:.04em">Min Confidence (%)</label>
+            <input type="number" id="inp-confidence" class="form-input" value="30.0" step="any" min="5" max="100" style="width:110px" aria-describedby="basket-threshold-error">
           </div>
           <button id="btn-mine" class="btn btn-primary">Mine Rules</button>
         </div>
+        <p id="basket-threshold-error" class="ingest-error-text" role="alert" hidden></p>
+        <p class="audit-note">Support 0.1–50%, confidence 5–100%, lift ≥ 1. Values are used exactly as entered.</p>
       </div>
 
       <!-- Basket KPIs -->
       <div class="row">
         <div class="col-third"><div class="kpi">
           <span class="kpi-label">Baskets Analyzed</span>
-          <span class="kpi-value" id="basket-trans">0</span>
+          <span class="kpi-value" id="basket-trans">—</span>
           <span class="kpi-sub">Multi-item transactions</span>
         </div></div>
         <div class="col-third"><div class="kpi">
           <span class="kpi-label">Rules Discovered</span>
-          <span class="kpi-value" id="basket-rules">0</span>
+          <span class="kpi-value" id="basket-rules">—</span>
           <span class="kpi-sub">Product affinities</span>
         </div></div>
         <div class="col-third"><div class="kpi">
           <span class="kpi-label">Maximum Lift</span>
-          <span class="kpi-value" id="basket-lift">0.00</span>
+          <span class="kpi-value" id="basket-lift">—</span>
           <span class="kpi-sub">Highest cross-sell affinity</span>
         </div></div>
       </div>
@@ -285,12 +306,14 @@
                 <tbody id="tbody-rules"><tr><td colspan="5" class="center placeholder">Loading rules…</td></tr></tbody>
               </table>
             </div>
+            <p id="basket-rules-note" class="audit-note"></p>
           </div>
         </div>
         <div class="col-half">
           <div class="card">
             <div class="card-header"><span class="card-title">Cross-Sell Recommender</span></div>
             <div class="search-row">
+              <label for="inp-rec" class="sr-only">Product name</label>
               <input type="text" id="inp-rec" class="form-input" placeholder="Enter product name…">
               <button id="btn-rec" class="btn btn-primary">Search</button>
             </div>
@@ -308,6 +331,10 @@
 
     <!-- ═══ PANE: 3D OLAP Cube (src/app/static/olap/*) ═══════════════ -->
     <section id="pane-olap" class="tab-pane" role="tabpanel" aria-labelledby="tab-olap">
+      <header class="pane-intro">
+        <h2>3D OLAP cube</h2>
+        <p>Roll up, drill down, slice, dice and pivot revenue, quantity or invoices across time, geography and product. Amounts are in the source file's currency.</p>
+      </header>
       <div class="banner">
         <span>3D OLAP cube over the selected dataset's DuckDB star schema — every value comes from SQL on that dataset.</span>
         <button type="button" class="btn btn-sm btn-primary" data-action="open-upload">+ Upload CSV</button>
@@ -433,6 +460,10 @@
 
     <!-- ═══ PANE: Data Quality & Audit (rendered from the backend load manifest) ═══ -->
     <section id="pane-audit" class="tab-pane" role="tabpanel" aria-labelledby="tab-audit">
+      <header class="pane-intro">
+        <h2>Data quality &amp; audit</h2>
+        <p>How the uploaded file became the warehouse: records read, rejected, cleaned and loaded, with the checks that had to pass.</p>
+      </header>
       <div class="banner">
         <span>Dataset under audit: <strong id="audit-dataset-name">No dataset selected</strong></span>
         <span id="audit-badge" class="badge badge-slate">No audit</span>
@@ -735,7 +766,7 @@
   <script src="/static/olap/olap-store.js?v=1"></script>
   <script src="/static/olap/olap-scene.js?v=1"></script>
   <script src="/static/olap/olap-ui.js?v=1"></script>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
   <script src="/static/ingest.js?v=2"></script>
 </body>
 </html>

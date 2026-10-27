@@ -89,12 +89,17 @@ def _read(ready) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         "transaction_col": None, "customer_col": None, "product_col": None, "description_col": None,
         "date_col": None, "revenue_col": "total_revenue", "quantity_col": None, "unit_price_col": None,
         "geo_col": None, "category_col": None, "status_col": None,
+        "product_name_col": None, "cancellation_col": "is_cancellation",
     }
     for role, (column, key) in _ROLE_COLUMNS.items():
         if role in mapping_roles:
             columns.append(column)
             mappings[key] = column
-    columns.append("total_revenue")
+    if "stock_code" in mapping_roles:
+        # canonical dim_product description, so one SKU is one product row in EDA
+        columns.append("product_name")
+        mappings["product_name_col"] = "product_name"
+    columns += ["total_revenue", "is_cancellation"]
     if "description" not in mapping_roles:
         mappings["description_col"] = None
 
@@ -106,7 +111,7 @@ def _read(ready) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     finally:
         con.close()
     frame = frame.drop(columns=["sales_key"])
-    for column in ("invoice_no", "stock_code", "customer_id", "country", "description", "category"):
+    for column in ("invoice_no", "stock_code", "customer_id", "country", "description", "category", "product_name"):
         if column in frame.columns:
             frame[column] = frame[column].astype("object")
     meta = {

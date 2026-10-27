@@ -33,8 +33,8 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 def test_node_unit_tests():
     files = sorted(str(p) for p in JS.glob("*.test.cjs"))
     proc = subprocess.run([NODE, "--test", *files], capture_output=True, text=True, timeout=300)
+    # Exit code is the reporter-independent signal (Node >= 20 defaults to the spec reporter, not TAP).
     assert proc.returncode == 0, proc.stdout[-4000:] + proc.stderr[-2000:]
-    assert "# fail 0" in proc.stdout
 
 
 @pytest.fixture(scope="module")

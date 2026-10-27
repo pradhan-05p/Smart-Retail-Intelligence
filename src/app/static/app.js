@@ -41,12 +41,21 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// No currency is recorded for a dataset, so amounts are shown in the source file's currency, unlabelled.
 function money(v) {
   if (v == null || isNaN(v)) return '—';
-  return '£' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function num(v) { return v != null && v !== '' && !isNaN(v) ? Number(v).toLocaleString() : '—'; }
+
+// A single full-width message row in a table body (text is escaped).
+function tableMsg(tb, span, text, isError = false) {
+  if (!tb) return;
+  tb.innerHTML = isError
+    ? `<tr><td colspan="${span}" class="center" style="color:#b91c1c">${esc(text)}</td></tr>`
+    : `<tr><td colspan="${span}" class="center placeholder">${esc(text)}</td></tr>`;
+}
 
 function fmtBytes(n) {
   if (n == null) return '—';
@@ -111,14 +120,27 @@ function activateTab(paneId) {
     const on = b.dataset.tab === paneId;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
   });
   $$('.tab-pane').forEach(p => p.classList.toggle('active', p.id === paneId));
   if (window.OlapApp) OlapApp.setVisible(paneId === 'pane-olap');
 }
 
 function initTabs() {
-  $$('.tab-btn').forEach(btn => {
+  const tabs = [...$$('.tab-btn')];
+  tabs.forEach(btn => {
     btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+  });
+  // WAI-ARIA tabs: arrows / Home / End move between tabs; only the active tab is in the Tab order.
+  const list = $('.tabs-inner');
+  if (list) list.addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (i < 0 || next === undefined) return;
+    e.preventDefault();
+    const tab = tabs[(next + tabs.length) % tabs.length];
+    activateTab(tab.dataset.tab);
+    tab.focus();
   });
 }
 
@@ -126,42 +148,73 @@ function initTabs() {
 // MODULE: Datasets (registry, selection, deletion)
 // ══════════════════════════════════════════════════════════════════════
 
-function datasetLabel(d) {
-  const rows = d.summary && d.summary.rows_loaded != null ? ` — ${num(d.summary.rows_loaded)} rows` : '';
-  const pending = {
-    uploaded: ' (uploaded — finish mapping)',
-    processing: ' (loading…)',
-    failed: ' (load failed — review)',
-  }[d.status] || '';
-  return `${d.display_name}${d.selectable ? rows : ''}${d.selectable && d.status === 'processing' ? ' (reloading…)' : (d.selectable ? '' : pending)}`;
+// Pipeline stage of a registry entry, as shown in the selector.
+function datasetStage(d) {
+  if (d.selectable) return d.status === 'processing' ? 'warehouse-ready, reloading…' : 'warehouse-ready';
+  return {
+    uploaded: 'raw upload — finish mapping',
+    processing: 'validating & loading…',
+    failed: 'load failed — review',
+  }[d.status] || d.status;
 }
 
+function datasetLabel(d) {
+  const rows = d.selectable && d.summary && d.summary.rows_loaded != null ? ` — ${num(d.summary.rows_loaded)} rows` : '';
+  return `${d.display_name}${rows} (${datasetStage(d)})`;
+}
+
+// Returns the dataset list, or null when the registry could not be read (the previous list is kept).
+let listSeq = 0;
+let listSig = null;
 async function loadDatasets() {
   const sel = $('#dataset-select');
+  const seq = ++listSeq;
+  let next;
   try {
     const json = await api(`${API}/datasets`);
-    state.datasets = json.datasets || [];
+    next = json.datasets || [];
   } catch (err) {
     console.error('loadDatasets error:', err);
-    state.datasets = [];
-    setStatus('Dataset registry unavailable');
+    if (seq !== listSeq) return state.datasets;
+    setStatus('Dataset registry unavailable — reload to retry');
+    if (sel && !state.datasets.length) {
+      sel.innerHTML = '<option value="">Dataset registry unavailable</option>';
+      listSig = null;
+    }
+    return null;
   }
-  if (!sel) return state.datasets;
-  sel.innerHTML = '';
-  const placeholder = document.createElement('option');
-  placeholder.value = '';
-  placeholder.textContent = state.datasets.length ? 'Select a dataset…' : 'No datasets yet';
-  sel.appendChild(placeholder);
-  state.datasets.forEach(d => {
-    const opt = document.createElement('option');
-    opt.value = d.dataset_id;
-    opt.textContent = datasetLabel(d);
-    if (d.dataset_id === state.datasetId) opt.selected = true;
-    sel.appendChild(opt);
-  });
-  if (!state.datasetId) placeholder.selected = true;
+  if (seq !== listSeq) return state.datasets;  // a newer request already answered
+
+  const prev = findDataset(state.datasetId);
+  state.datasets = next;
+
+  // Rebuild the native select only when something visible changed (a rebuild closes an open dropdown).
+  const sig = next.map(d => [d.dataset_id, d.display_name, d.status, d.current_version, d.summary?.rows_loaded].join('\u0001')).join('|');
+  if (sel && sig !== listSig) {
+    listSig = sig;
+    sel.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = next.length ? 'Select a dataset…' : 'No datasets yet — upload a CSV';
+    sel.appendChild(placeholder);
+    next.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.dataset_id;
+      opt.textContent = datasetLabel(d);
+      sel.appendChild(opt);
+    });
+  }
+  if (sel) sel.value = state.datasetId && findDataset(state.datasetId) ? state.datasetId : '';
   const del = $('#btn-remove-dataset');
-  if (del) del.disabled = !state.datasets.length;
+  if (del) del.disabled = !next.length;
+
+  // The selected dataset was deleted elsewhere, or a new version of it was published.
+  if (state.datasetId && prev) {
+    const cur = findDataset(state.datasetId);
+    if (!cur) clearSelection('The selected dataset was deleted');
+    else if (cur.selectable && cur.current_version !== prev.current_version) selectDataset(state.datasetId);
+    else setStatus(`${cur.display_name} · ${datasetStage(cur)}`);
+  }
   return state.datasets;
 }
 
@@ -201,7 +254,7 @@ async function selectDataset(id) {
   try { localStorage.setItem(SELECTED_DATASET_KEY, id); } catch (_) { /* storage unavailable */ }
   const sel = $('#dataset-select');
   if (sel) sel.value = id;
-  setStatus(ds.display_name);
+  setStatus(`${ds.display_name} · ${datasetStage(ds)}`);
   setDatasetDependentVisibility(true);
   setLoadingState();
   await refreshAll();
@@ -252,7 +305,7 @@ function initDatasetControls() {
       } catch (err) {
         alert(`Could not delete the dataset: ${err.message}`);
       } finally {
-        btnRemove.disabled = false;
+        btnRemove.disabled = !state.datasets.length;
       }
     });
   }
@@ -290,10 +343,11 @@ function setNoDatasetState() {
     const tb = $(id);
     if (tb) tb.innerHTML = `<tr><td colspan="${span}" class="center placeholder">${msg}</td></tr>`;
   });
-  ['#customer-dist', '#rfm-grid', '#ml-container', '#bundles-list', '#rec-results'].forEach(id => {
+  ['#customer-dist', '#rfm-grid', '#rfm-method', '#ml-container', '#bundles-list', '#rec-results'].forEach(id => {
     const el = $(id); if (el) el.innerHTML = `<p class="placeholder" style="padding:.5rem">${msg}</p>`;
   });
   ['#basket-trans', '#basket-rules', '#basket-lift'].forEach(id => { const el = $(id); if (el) el.textContent = '—'; });
+  resetSharedLabels('No dataset', 'No dataset selected');
   if (typeof renderAuditEmpty === 'function') renderAuditEmpty(msg);
 }
 
@@ -311,13 +365,26 @@ function setLoadingState() {
     if (tb) tb.innerHTML = `<tr><td colspan="${span}" class="center placeholder">${text}</td></tr>`;
   });
   const html = {
-    '#customer-dist': 'Analyzing customer distribution…', '#rfm-grid': 'Segmenting customers…',
+    '#customer-dist': 'Analyzing customer distribution…', '#rfm-grid': 'Segmenting customers…', '#rfm-method': 'Loading method details…',
     '#ml-container': 'Evaluating repeat purchase ML models…', '#bundles-list': 'Analyzing co-purchased bundles…',
     '#rec-results': 'Search above to find co-purchased companion items.',
   };
   Object.entries(html).forEach(([id, text]) => { const el = $(id); if (el) el.innerHTML = `<p class="placeholder" style="padding:.5rem">${text}</p>`; });
   ['#basket-trans', '#basket-rules', '#basket-lift'].forEach(id => set(id, '…'));
+  resetSharedLabels('Loading…', 'Loading segmentation…');
   if (typeof renderAuditLoading === 'function') renderAuditLoading();
+}
+
+// Labels that a previous dataset's results would otherwise leave behind.
+function resetSharedLabels(badgeText, rfmText) {
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  set('#kpi-revenue-sub', 'Completed transactions');
+  set('#peak-day', '—');
+  set('#peak-hour', '—');
+  set('#rfm-meta', rfmText);
+  set('#basket-rules-note', '');
+  const badge = $('#data-badge');
+  if (badge) { badge.textContent = badgeText; badge.className = 'badge badge-slate'; }
 }
 
 // Poll datasets that are loading in the background (e.g. the modal was closed mid-load).
@@ -350,6 +417,9 @@ async function loadEDA() {
     $('#kpi-aov').textContent = money(d.average_order_value);
     $('#kpi-customers').textContent = d.has_customer_tracking ? num(d.total_unique_customers) : 'Not tracked';
     $('#kpi-products').textContent = num(d.total_unique_products);
+    const n = Number(d.cancellation_lines || 0);
+    $('#kpi-revenue-sub').textContent = d.cancellations_included && n > 0
+      ? `Net of ${num(n)} cancellation lines` : 'Completed transactions';
 
     if (d.temporal_range?.available) {
       const s = d.temporal_range.start_date.split(' ')[0];
@@ -372,17 +442,21 @@ async function loadEDA() {
   } catch (err) {
     if (isCancelled(err)) return;
     console.error('KPI error:', err);
-    $('#kpi-revenue').textContent = '—';
-    $('#date-range').textContent = 'Dataset loaded';
+    ['#kpi-revenue', '#kpi-units', '#kpi-orders', '#kpi-aov', '#kpi-customers', '#kpi-products']
+      .forEach(id => { $(id).textContent = '—'; });
+    $('#date-range').textContent = `Overview failed: ${err.message}`;
+    const badge = $('#data-badge');
+    if (badge) { badge.textContent = 'Overview failed'; badge.className = 'badge badge-amber'; }
   }
 
   // 2. Trends
   try {
     const trends = await dsFetch(`${API}/analytics/eda/trends${query}`);
-    renderTrends(trends.data?.monthly_trends || []);
+    if (trends.data?.available === false) tableMsg($('#tbody-trends'), 5, trends.data.reason || 'Trends unavailable');
+    else renderTrends(trends.data?.monthly_trends || []);
   } catch (err) {
     if (isCancelled(err)) return;
-    renderTrends([]);
+    tableMsg($('#tbody-trends'), 5, `Trends failed: ${err.message}`, true);
   }
 
   // 3. Products
@@ -391,30 +465,36 @@ async function loadEDA() {
     const items = (prods.data?.top_products_by_revenue?.length)
       ? prods.data.top_products_by_revenue
       : (prods.data?.top_products_by_volume || []);
-    renderProducts(items);
+    if (prods.data?.available === false) tableMsg($('#tbody-products'), 4, prods.data.reason || 'Products unavailable');
+    else renderProducts(items);
   } catch (err) {
     if (isCancelled(err)) return;
-    renderProducts([]);
+    tableMsg($('#tbody-products'), 4, `Products failed: ${err.message}`, true);
   }
 
   // 4. Geography
   try {
     const geo = await dsFetch(`${API}/analytics/eda/geography${qGeo}`);
-    renderGeo(geo.data?.geography_breakdown || []);
+    if (geo.data?.available === false) tableMsg($('#tbody-geo'), 3, geo.data.reason || 'Geography unavailable');
+    else renderGeo(geo.data?.geography_breakdown || []);
   } catch (err) {
     if (isCancelled(err)) return;
-    renderGeo([]);
+    tableMsg($('#tbody-geo'), 3, `Geography failed: ${err.message}`, true);
   }
 
   // 5. Seasonality
   try {
     const season = await dsFetch(`${API}/analytics/eda/seasonality${query}`);
     $('#peak-day').textContent = season.data?.peak_shopping_day || '—';
-    $('#peak-hour').textContent = season.data?.peak_shopping_hour || '—';
-    renderSeason(season.data?.day_of_week_distribution || []);
+    $('#peak-hour').textContent = season.data?.has_hourly_granularity
+      ? (season.data.peak_shopping_hour ?? '—') : 'No time of day in data';
+    if (season.data?.available === false) tableMsg($('#tbody-season'), 3, season.data.reason || 'Seasonality unavailable');
+    else renderSeason(season.data?.day_of_week_distribution || []);
   } catch (err) {
     if (isCancelled(err)) return;
-    renderSeason([]);
+    $('#peak-day').textContent = '—';
+    $('#peak-hour').textContent = '—';
+    tableMsg($('#tbody-season'), 3, `Seasonality failed: ${err.message}`, true);
   }
 
   // 6. Customer distribution
@@ -431,17 +511,19 @@ function renderTrends(rows) {
   const tb = $('#tbody-trends');
   if (!tb) return;
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="center placeholder">No data</td></tr>'; return; }
-  const max = Math.max(...rows.map(r => r.revenue), 1);
-  tb.innerHTML = rows.slice(-12).map(r => {
-    const pct = Math.min(Math.round(r.revenue / max * 100), 100);
+  // Every month the backend returns (the table scrolls); share is the backend's revenue_share_pct.
+  tb.innerHTML = rows.map(r => {
+    const share = r.revenue_share_pct;
     const g = r.growth_rate_pct;
-    const gBadge = g != null
-      ? `<span class="badge ${g >= 0 ? 'badge-green' : 'badge-amber'}">${g > 0 ? '+' : ''}${g}%</span>`
-      : '<span class="badge badge-slate">—</span>';
+    const gBadge = r.gap_before
+      ? '<span class="badge badge-slate" title="Previous month has no data, so growth is not comparable">gap</span>'
+      : (g != null
+        ? `<span class="badge ${g >= 0 ? 'badge-green' : 'badge-amber'}">${g > 0 ? '+' : ''}${g}%</span>`
+        : '<span class="badge badge-slate">—</span>');
     return `<tr>
-      <td><strong>${r.period}</strong></td>
+      <td><strong>${esc(r.period)}</strong></td>
       <td>${money(r.revenue)}</td>
-      <td><div class="progress" style="width:70px"><div class="progress-fill" style="width:${pct}%"></div></div></td>
+      <td>${share != null ? `<div class="progress" style="width:70px" title="${share}% of revenue"><div class="progress-fill" style="width:${Math.max(0, Math.min(share, 100))}%"></div></div> ${share}%` : '—'}</td>
       <td>${num(r.orders)}</td>
       <td>${gBadge}</td>
     </tr>`;
@@ -459,7 +541,7 @@ function renderProducts(rows) {
       : (p.volume_share_pct != null ? `${p.volume_share_pct}% vol` : '—');
     return `<tr>
       <td><strong>#${i + 1}</strong></td>
-      <td>${esc(p.product)}</td>
+      <td>${esc(p.product)}${p.stock_code != null ? ` <span class="badge badge-slate">${esc(p.stock_code)}</span>` : ''}</td>
       <td>${metricStr}</td>
       <td><span class="badge badge-green">${shareStr}</span></td>
     </tr>`;
@@ -480,8 +562,9 @@ function renderGeo(rows) {
 function renderSeason(rows) {
   const tb = $('#tbody-season');
   if (!tb) return;
+  if (!rows.length) { tableMsg(tb, 3, 'No seasonality data'); return; }
   tb.innerHTML = rows.map(d => `<tr>
-    <td><strong>${d.day_name}</strong></td>
+    <td><strong>${esc(d.day_name)}</strong></td>
     <td>${money(d.revenue)}</td>
     <td><span class="badge badge-blue">${d.revenue_share_pct}%</span></td>
   </tr>`).join('');
@@ -506,10 +589,12 @@ function renderCustDist(data) {
   }
 
   const p = data.pareto_analysis || {};
+  const excl = Number(p.excluded_untracked_revenue || 0);
   el.innerHTML = `
     <div class="banner" style="margin-bottom:.6rem">
-      Pareto 80/20: Top 20% of customers → <strong>${p.revenue_share_by_top_20_pct || 0}%</strong> of revenue
+      Pareto 80/20: Top 20% of customers → <strong>${p.revenue_share_by_top_20_pct ?? '—'}%</strong> of customer-attributed revenue
     </div>
+    ${excl ? `<p class="audit-note">Excludes ${money(excl)} from ${num(p.excluded_untracked_lines)} lines without a customer ID (analyzed: ${money(p.analyzed_revenue)}).</p>` : ''}
     <div class="row">
       <div class="col-half" style="background:var(--slate-50);padding:.65rem;border-radius:var(--radius-sm)">
         <span style="font-size:.7rem;color:var(--text-muted)">Mean Spend</span>
@@ -539,21 +624,33 @@ async function loadRFM() {
       grid.innerHTML = `<div class="warn-card" style="width:100%">
         <h3>Segmentation Unavailable</h3>
         <p>${esc(json.data?.reason || 'Dataset lacks customer identifiers.')}</p>
-        <p style="margin-top:.35rem;font-size:.78rem;color:var(--text-muted)">Upload an e-commerce or loyalty dataset with customer IDs.</p>
+        ${json.data?.missing_fields?.length ? `<p>Missing: ${json.data.missing_fields.map(esc).join(', ')}</p>` : ''}
+        <p style="margin-top:.35rem;font-size:.78rem;color:var(--text-muted)">RFM needs a customer ID, a timestamp and revenue, with purchases from at least 5 customers.</p>
       </div>`;
-      if (tb) tb.innerHTML = '<tr><td colspan="5" class="center placeholder">No data</td></tr>';
+      $('#rfm-meta').textContent = 'Segmentation unavailable for this dataset';
+      $('#rfm-method').innerHTML = '';
+      if (tb) tableMsg(tb, 5, 'No customer assignments');
       return;
     }
 
     const segs = json.data.segments || [];
     const meta = json.data.model_metadata || {};
-    $('#rfm-meta').textContent = `K-Means (k=${meta.k_clusters || 4}) · Silhouette: ${meta.silhouette_score || '—'} · ${num(meta.total_customers_clustered)} customers`;
+    $('#rfm-meta').textContent = `K-Means (k=${meta.k_clusters ?? '—'}) · Silhouette: ${meta.silhouette_score ?? '—'} · ${num(meta.total_customers_clustered)} customers`;
+    const fd = meta.feature_definitions || {}, elig = meta.eligibility || {}, rg = meta.recency_guardrail || {};
+    $('#rfm-method').innerHTML = `
+      <ul class="method-list">
+        ${['recency', 'frequency', 'monetary'].filter(k => fd[k]).map(k => `<li><strong>${k[0].toUpperCase() + k.slice(1)}:</strong> ${esc(fd[k])}</li>`).join('')}
+        <li><strong>Scaling:</strong> log transform, then ${esc(meta.feature_scaling || 'StandardScaler')}; seed ${esc(meta.random_state ?? '—')}. Clusters that get the same label are merged, so fewer than ${esc(meta.k_clusters ?? 4)} segments can appear.</li>
+        ${rg.threshold_days != null ? `<li><strong>Recency guardrail (&gt;${esc(rg.threshold_days)} days):</strong> ${esc(rg.rule)} Reassigned: ${num(rg.customers_reassigned)}.</li>` : ''}
+        ${elig.excluded_no_purchase_customers ? `<li><strong>Excluded:</strong> ${num(elig.excluded_no_purchase_customers)} customers. ${esc(elig.excluded_reason)}</li>` : ''}
+        ${elig.excluded_untracked_lines ? `<li><strong>Untracked:</strong> ${num(elig.excluded_untracked_lines)} lines. ${esc(elig.untracked_reason)}</li>` : ''}
+      </ul>`;
 
     grid.innerHTML = segs.map(s => `
       <div class="col-quarter"><div class="seg-card">
         <div class="seg-header">
           <span class="seg-name">${esc(s.segment_name)}</span>
-          <span class="badge badge-green">${s.customer_share_pct}%</span>
+          <span class="badge badge-green">${esc(s.customer_share_pct)}%</span>
         </div>
         <p class="seg-desc">${esc(s.description)}</p>
         <div class="seg-metrics">
@@ -566,7 +663,8 @@ async function loadRFM() {
       </div></div>
     `).join('');
 
-    if (tb && json.data.sample_customer_assignments) {
+    if (tb && !json.data.sample_customer_assignments?.length) tableMsg(tb, 5, 'No customer assignments');
+    else if (tb) {
       tb.innerHTML = json.data.sample_customer_assignments.map(c => `<tr>
         <td><strong>${esc(c.customer_id)}</strong></td>
         <td>${c.recency} days</td>
@@ -579,6 +677,9 @@ async function loadRFM() {
     if (isCancelled(err)) return;
     console.error('RFM error:', err);
     grid.innerHTML = `<div class="warn-card" style="width:100%"><h3>Segmentation failed</h3><p>${esc(err.message)}</p></div>`;
+    $('#rfm-meta').textContent = 'Segmentation failed';
+    $('#rfm-method').innerHTML = '';
+    if (tb) tableMsg(tb, 5, `Segmentation failed: ${err.message}`, true);
   }
 }
 
@@ -599,8 +700,10 @@ async function loadML() {
 
     if (!json.data?.is_supported) {
       el.innerHTML = `<div class="warn-card">
-        <h3>Repeat Purchase ML Unavailable</h3>
+        <h3>${json.data?.status === 'INSUFFICIENT_HISTORY' ? 'Not enough purchase history' : 'Repeat Purchase ML Unavailable'}</h3>
         <p>${esc(json.data?.reason || 'Dataset not suitable for temporal ML.')}</p>
+        ${json.data?.missing_fields?.length ? `<p>Missing: ${json.data.missing_fields.map(esc).join(', ')}</p>` : ''}
+        ${json.data?.recommendation ? `<p style="margin-top:.35rem;font-size:.78rem;color:var(--text-muted)">${esc(json.data.recommendation)}</p>` : ''}
       </div>`;
       return;
     }
@@ -609,10 +712,25 @@ async function loadML() {
     const lr = d.models.logistic_regression;
     const rf = d.models.random_forest;
     const base = d.models.baseline;
+    const w = d.window_metadata || {}, sp = d.train_test_split || {}, cb = d.class_balance || {};
+    const auc = (v) => v ?? '—';
+    const imps = d.feature_importance?.random_forest_importances || [];
 
     el.innerHTML = `
       <div class="banner">
-        Temporal Split: Features up to <strong>${esc(d.window_metadata.cutoff_date)}</strong> · Forward 30-day repurchase rate: <strong>${d.window_metadata.repurchase_rate_pct}%</strong>
+        Temporal Split: Features up to <strong>${esc(w.cutoff_date)}</strong> · Forward ${esc(w.prediction_window_days)}-day repurchase rate: <strong>${esc(w.repurchase_rate_pct)}%</strong>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><span class="card-title">Method &amp; limitations</span></div>
+        <ul class="method-list">
+          <li><strong>Observation window:</strong> ${esc(w.observation_start)} → ${esc(w.cutoff_date)}. ${esc(w.observation_window)}</li>
+          <li><strong>Prediction window:</strong> ${esc(w.prediction_window)}</li>
+          <li><strong>Class balance:</strong> ${num(cb.positive)} repurchased / ${num(cb.negative)} did not (${esc(cb.positive_rate_pct)}% positive).</li>
+          <li><strong>Evaluation:</strong> ${esc(sp.evaluation_method)} · train ${num(sp.train_samples)} (${num(sp.train_positive)} positive) · test ${num(sp.test_samples)} (${num(sp.test_positive)} positive).</li>
+          ${sp.leakage_guard ? `<li><strong>Leakage guard:</strong> ${esc(sp.leakage_guard)}</li>` : ''}
+          ${d.metric_note ? `<li><strong>Note:</strong> ${esc(d.metric_note)}</li>` : ''}
+        </ul>
       </div>
 
       <div class="row">
@@ -621,12 +739,14 @@ async function loadML() {
           <div class="table-wrap"><table class="tbl">
             <thead><tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>ROC-AUC</th></tr></thead>
             <tbody>
-              <tr><td>Baseline</td><td>${base.accuracy}</td><td>—</td><td>—</td><td>0.500</td></tr>
-              <tr><td><strong>Logistic Regression</strong></td><td>${lr.accuracy}</td><td>${lr.precision}</td><td>${lr.recall}</td><td><strong>${lr.roc_auc}</strong></td></tr>
-              <tr><td><strong>Random Forest</strong></td><td>${rf.accuracy}</td><td>${rf.precision}</td><td>${rf.recall}</td><td><strong>${rf.roc_auc}</strong></td></tr>
+              <tr><td>Baseline (majority class)</td><td>${esc(base.accuracy)}</td><td>—</td><td>—</td><td>${esc(auc(base.roc_auc))}</td></tr>
+              <tr><td><strong>Logistic Regression</strong></td><td>${esc(lr.accuracy)}</td><td>${esc(lr.precision)}</td><td>${esc(lr.recall)}</td><td><strong>${esc(auc(lr.roc_auc))}</strong></td></tr>
+              <tr><td><strong>Random Forest</strong></td><td>${esc(rf.accuracy)}</td><td>${esc(rf.precision)}</td><td>${esc(rf.recall)}</td><td><strong>${esc(auc(rf.roc_auc))}</strong></td></tr>
             </tbody>
           </table></div>
-          <p style="margin-top:.6rem;font-size:.78rem;color:var(--emerald-800);font-weight:600">🏆 Best: ${esc(d.best_performing_model)}</p>
+          ${d.best_performing_model
+            ? `<p style="margin-top:.6rem;font-size:.78rem;color:var(--emerald-800);font-weight:600">Best by ROC-AUC: ${esc(d.best_performing_model)}</p>`
+            : '<p style="margin-top:.6rem;font-size:.78rem;color:var(--text-muted)">No best model: ROC-AUC could not be measured on this test split.</p>'}
         </div></div>
 
         <div class="col-half"><div class="card">
@@ -634,9 +754,10 @@ async function loadML() {
           <div class="table-wrap"><table class="tbl">
             <thead><tr><th>Feature</th><th>Importance</th></tr></thead>
             <tbody>
-              ${(d.feature_importance.random_forest_importances || []).slice(0, 5).map(f => `<tr>
+              ${imps.length ? '' : '<tr><td colspan="2" class="center placeholder">No feature importances returned</td></tr>'}
+              ${imps.slice(0, 5).map(f => `<tr>
                 <td><strong>${esc(f.feature)}</strong></td>
-                <td><span class="badge badge-green">${f.importance_pct}%</span></td>
+                <td><span class="badge badge-green">${esc(f.importance_pct)}%</span></td>
               </tr>`).join('')}
             </tbody>
           </table></div>
@@ -655,27 +776,59 @@ async function loadML() {
 // MODULE: Market Basket (Phase 5)
 // ══════════════════════════════════════════════════════════════════════
 
+// The user's thresholds as fractions, exactly as typed, or null (with an inline error) when invalid.
+// No defaults are substituted: Apriori must run with what the inputs show.
 function basketThresholds() {
-  const s = parseFloat($('#inp-support')?.value) / 100 || 0.02;
-  const c = parseFloat($('#inp-confidence')?.value) / 100 || 0.30;
-  return [s, c];
+  const fields = [['#inp-support', 'Min support', 0.1, 50], ['#inp-confidence', 'Min confidence', 5, 100]];
+  const errors = [];
+  const vals = fields.map(([id, label, lo, hi]) => {
+    const inp = $(id);
+    const v = inp ? Number(inp.value) : NaN;
+    const ok = inp && inp.value.trim() !== '' && Number.isFinite(v) && v >= lo && v <= hi;
+    if (inp) inp.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    if (!ok) errors.push(`${label} must be a number from ${lo} to ${hi}%.`);
+    return v / 100;
+  });
+  const err = $('#basket-threshold-error');
+  if (err) { err.textContent = errors.join(' '); err.hidden = !errors.length; }
+  return errors.length ? null : vals;
+}
+
+// Mines with the current inputs, or shows why it cannot.
+function mineWithInputs() {
+  const t = basketThresholds();
+  if (t) return loadBasket(...t);
+  tableMsg($('#tbody-rules'), 5, 'Fix the thresholds above to mine rules.', true);
+  ['#basket-trans', '#basket-rules', '#basket-lift'].forEach(id => { $(id).textContent = '—'; });
+  const bl = $('#bundles-list');
+  if (bl) bl.innerHTML = '<p class="placeholder">No bundles: thresholds are invalid.</p>';
+  return null;
 }
 
 function initBasket() {
   const mineBtn = $('#btn-mine');
   if (mineBtn) mineBtn.onclick = () => {
     if (!state.datasetId) return;
-    loadBasket(...basketThresholds());
+    mineWithInputs();
   };
 
   const recBtn = $('#btn-rec');
   if (recBtn) recBtn.onclick = searchRec;
 }
 
-async function loadBasket(minSup = 0.02, minConf = 0.30) {
+// Fraction → percent for display, without float noise (0.035 → 3.5).
+const pct = (f) => +(f * 100).toFixed(4);
+
+// Per-widget request counters: a slower, older response never overwrites a newer one.
+let basketSeq = 0, recSeq = 0;
+
+async function loadBasket(minSup, minConf) {
   const tb = $('#tbody-rules');
   if (!tb || !state.datasetId) return;
+  const my = ++basketSeq;
   tb.innerHTML = '<tr><td colspan="5" class="center placeholder">Mining with Apriori…</td></tr>';
+  const mineBtn = $('#btn-mine');
+  if (mineBtn) mineBtn.disabled = true;
 
   try {
     const json = await dsFetch(`${API}/analytics/basket/mine`, {
@@ -683,11 +836,13 @@ async function loadBasket(minSup = 0.02, minConf = 0.30) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataset_id: state.datasetId, min_support: minSup, min_confidence: minConf, min_lift: 1.0, sample_size: 15000 })
     });
+    if (my !== basketSeq) return;
 
     if (!json.data?.is_supported) {
       $('#basket-trans').textContent = '—';
-      $('#basket-rules').textContent = '0';
+      $('#basket-rules').textContent = '—';
       $('#basket-lift').textContent = '—';
+      $('#basket-rules-note').textContent = '';
       tb.innerHTML = `<tr><td colspan="5" class="center" style="color:#92400e">${esc(json.data?.reason || 'Market Basket Analysis is not supported for this dataset.')}</td></tr>`;
       const bl = $('#bundles-list');
       if (bl) bl.innerHTML = '<p class="placeholder">No co-purchased bundles available.</p>';
@@ -697,39 +852,48 @@ async function loadBasket(minSup = 0.02, minConf = 0.30) {
     const m = json.data.metadata || {};
     $('#basket-trans').textContent = num(m.total_transactions_analyzed);
     $('#basket-rules').textContent = num(m.association_rules_discovered);
-    $('#basket-lift').textContent = (m.max_lift_achieved || 0).toFixed(2);
-
     const rules = json.data.rules || [];
+    $('#basket-lift').textContent = rules.length && m.max_lift_achieved != null ? Number(m.max_lift_achieved).toFixed(2) : '—';
+    const shown = Math.min(rules.length, 15);
+    $('#basket-rules-note').textContent = rules.length
+      ? `Showing ${shown} of ${num(m.association_rules_discovered)} rules (support ≥ ${pct(minSup)}%, confidence ≥ ${pct(minConf)}%, lift ≥ 1)`
+      : '';
+
     if (!rules.length) {
-      tb.innerHTML = '<tr><td colspan="5" class="center placeholder">No rules found — try lower thresholds.</td></tr>';
+      tableMsg(tb, 5, `No rules at support ≥ ${pct(minSup)}% and confidence ≥ ${pct(minConf)}%. Lower the thresholds to search further.`);
     } else {
       tb.innerHTML = rules.slice(0, 15).map(r => `<tr>
         <td><strong>${esc(r.antecedent_str)}</strong></td>
         <td>${esc(r.consequent_str)}</td>
-        <td><span class="badge badge-slate">${r.support_pct}%</span></td>
-        <td><span class="badge badge-blue">${r.confidence_pct}%</span></td>
-        <td><span class="badge badge-green" style="font-weight:700">${r.lift}x</span></td>
+        <td><span class="badge badge-slate">${esc(r.support_pct)}%</span></td>
+        <td><span class="badge badge-blue">${esc(r.confidence_pct)}%</span></td>
+        <td><span class="badge badge-green" style="font-weight:700">${esc(r.lift)}x</span></td>
       </tr>`).join('');
     }
 
     const bl = $('#bundles-list');
-    if (bl && json.data.top_bundles) {
+    if (bl && !json.data.top_bundles?.length) {
+      bl.innerHTML = '<p class="placeholder">No co-purchased bundles meet the support threshold.</p>';
+    } else if (bl) {
       bl.innerHTML = json.data.top_bundles.slice(0, 6).map(b => `
         <div class="bundle-item">
           <div class="bundle-items">${b.items.map(esc).join(' + ')}</div>
-          <div class="bundle-stats">Support: <strong>${b.support_pct}%</strong> · Co-purchased in <strong>${b.basket_count}</strong> baskets</div>
+          <div class="bundle-stats">Support: <strong>${esc(b.support_pct)}%</strong> · Co-purchased in <strong>${num(b.basket_count)}</strong> baskets</div>
         </div>
       `).join('');
     }
   } catch (err) {
-    if (isCancelled(err)) return;
+    if (isCancelled(err) || my !== basketSeq) return;
     console.error('Basket error:', err);
     $('#basket-trans').textContent = '—';
-    $('#basket-rules').textContent = '0';
+    $('#basket-rules').textContent = '—';
+    $('#basket-rules-note').textContent = '';
     $('#basket-lift').textContent = '—';
     tb.innerHTML = `<tr><td colspan="5" class="center" style="color:#b91c1c">Failed to mine association rules: ${esc(err.message)}</td></tr>`;
     const bl = $('#bundles-list');
     if (bl) bl.innerHTML = '<p class="placeholder">No co-purchased bundles available.</p>';
+  } finally {
+    if (my === basketSeq && mineBtn) mineBtn.disabled = false;
   }
 }
 
@@ -740,13 +904,19 @@ async function searchRec() {
   const query = input.value.trim();
   if (!query || !state.datasetId) return;
 
+  const t = basketThresholds();
+  if (!t) { div.innerHTML = '<p class="placeholder">Fix the thresholds above to search.</p>'; return; }
+  const my = ++recSeq;
   div.innerHTML = '<p class="placeholder">Searching…</p>';
   try {
-    const json = await dsFetch(`${API}/analytics/basket/recommend${q({ product_query: query, top_n: 5 })}`);
-    const recs = json.data.recommendations || [];
+    const json = await dsFetch(`${API}/analytics/basket/recommend${q({
+      product_query: query, top_n: 5, min_support: t[0], min_confidence: t[1], min_lift: 1.0,
+    })}`);
+    if (my !== recSeq) return;
+    const recs = json.data?.recommendations || [];
 
     if (!recs.length) {
-      div.innerHTML = `<p class="placeholder">No companions found for "${esc(query)}".</p>`;
+      div.innerHTML = `<p class="placeholder">${esc(json.data?.message || `No companions found for "${query}".`)}</p>`;
       return;
     }
 
@@ -757,13 +927,13 @@ async function searchRec() {
           <div class="rec-trigger">Triggered by: ${esc(r.trigger_product)}</div>
         </div>
         <div class="rec-metrics">
-          <span class="badge badge-green" style="font-weight:700">${r.lift}x</span>
-          <div style="font-size:.7rem;color:var(--emerald-800);font-weight:600;margin-top:.15rem">${r.confidence_pct}% conf</div>
+          <span class="badge badge-green" style="font-weight:700">${esc(r.lift)}x</span>
+          <div style="font-size:.7rem;color:var(--emerald-800);font-weight:600;margin-top:.15rem">${esc(r.confidence_pct)}% conf</div>
         </div>
       </div>
     `).join('');
   } catch (err) {
-    if (isCancelled(err)) return;
+    if (isCancelled(err) || my !== recSeq) return;
     console.error('Rec error:', err);
     div.innerHTML = `<p class="placeholder">Recommendation search failed: ${esc(err.message)}</p>`;
   }
@@ -784,7 +954,7 @@ async function refreshAll() {
     loadAudit(),
     loadRFM(),
     loadML(),
-    loadBasket(...basketThresholds()),
+    mineWithInputs(),
     window.OlapApp ? OlapApp.setDataset(state.datasetId) : null,
   ]);
 }
@@ -795,7 +965,13 @@ async function initApp() {
   } catch (err) {
     console.error('Could not load ingestion configuration:', err);
   }
-  await Promise.all([loadDatasets(), refreshSamplesOffer()]);
+  const [list] = await Promise.all([loadDatasets(), refreshSamplesOffer()]);
+  if (list === null) {
+    // Registry unreachable: keep the saved selection so a reload can restore it.
+    setDatasetDependentVisibility(false);
+    setNoDatasetState();
+    return;
+  }
   let stored = null;
   try { stored = localStorage.getItem(SELECTED_DATASET_KEY); } catch (_) { stored = null; }
   const ds = stored ? findDataset(stored) : null;

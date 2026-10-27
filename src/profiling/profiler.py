@@ -28,8 +28,9 @@ def safe_json_serialize(obj: Any) -> Any:
     """Recursively convert numpy and pandas types to standard Python primitives for JSON."""
     if isinstance(obj, (np.integer, np.int64, np.int32)):
         return int(obj)
-    elif isinstance(obj, (np.floating, np.float64, np.float32)):
-        return float(obj) if not np.isnan(obj) else None
+    elif isinstance(obj, (float, np.floating)):
+        # NaN/inf are not valid JSON; FastAPI refuses to encode them.
+        return float(obj) if np.isfinite(obj) else None
     elif isinstance(obj, np.ndarray):
         return [safe_json_serialize(i) for i in obj.tolist()]
     elif isinstance(obj, (pd.Timestamp, datetime.datetime, datetime.date)):

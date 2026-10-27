@@ -4,12 +4,16 @@ Performs comprehensive multi-dimensional retail analytics across arbitrary tabul
 Supports both customer-tracked datasets and POS store-register datasets.
 """
 
-from typing import Dict, List, Optional, Any, Union
+from typing import Dict, Optional, Any
 import pandas as pd
 import numpy as np
-from scipy import stats
 
 from src.analytics.dataset_resolver import DatasetResolver
+
+
+def _key(value) -> str:
+    """Group key as text; a NULL dimension member (e.g. the warehouse Unknown row) is 'Unknown'."""
+    return str(value) if pd.notna(value) else "Unknown"
 
 
 class EDAEngine:
@@ -76,6 +80,12 @@ class EDAEngine:
         # Average Order Value (AOV)
         aov = round(total_rev / max(unique_orders, 1), 2)
 
+        # Cancellations / returns still present in the loaded data are netted into the totals above
+        cancel_mask = self._cancellation_mask()
+        cancellation_lines = int(cancel_mask.sum())
+        cancellation_revenue = float(self.df.loc[cancel_mask, rev_col].sum()) if rev_col and rev_col in self.df.columns else 0.0
+        return_lines = int((self.df[qty_col] <= 0).sum()) if qty_col and qty_col in self.df.columns else 0
+
         # Temporal boundaries
         date_summary = {"available": False}
         if date_col and date_col in self.df.columns:
@@ -104,7 +114,21 @@ class EDAEngine:
             "average_order_value": aov,
             "temporal_range": date_summary,
             "total_record_lines": len(self.df),
+            "cancellation_lines": cancellation_lines,
+            "cancellation_revenue": round(cancellation_revenue, 2),
+            "non_positive_quantity_lines": return_lines,
+            "cancellations_included": cancellation_lines > 0 or return_lines > 0,
         }
+
+    def _cancellation_mask(self) -> pd.Series:
+        """Lines flagged as cancellations (warehouse flag, else a 'C' invoice prefix)."""
+        flag_col = self.mappings.get("cancellation_col")
+        if flag_col and flag_col in self.df.columns:
+            return self.df[flag_col].fillna(False).astype(bool)
+        trans_col = self.mappings.get("transaction_col")
+        if trans_col and trans_col in self.df.columns:
+            return self.df[trans_col].astype(str).str.strip().str.upper().str.startswith("C")
+        return pd.Series(False, index=self.df.index)
 
     def get_revenue_trends(self) -> Dict[str, Any]:
         """Calculates Monthly and Quarterly revenue trends with growth rates."""
@@ -133,23 +157,31 @@ class EDAEngine:
             units=(qty_col, "sum") if qty_col else (date_col, "count"),
         ).sort_values("period_month")
 
+        total_period_rev = float(monthly_group["revenue"].sum())
         monthly_records = []
         prev_rev = None
+        prev_period = None
         for _, row in monthly_group.iterrows():
             rev = float(row["revenue"])
             ord_cnt = int(row["orders"])
             units = int(row["units"])
             aov = round(rev / max(ord_cnt, 1), 2)
-            growth_pct = round(((rev - prev_rev) / prev_rev) * 100, 2) if (prev_rev and prev_rev > 0) else None
+            period = pd.Period(str(row["period_month"]), freq="M")
+            # Growth is month-over-month only when the previous observed month is the calendar predecessor
+            gap_before = prev_period is not None and (period - prev_period).n != 1
+            growth_pct = round(((rev - prev_rev) / prev_rev) * 100, 2) if (prev_rev and prev_rev > 0 and not gap_before) else None
             prev_rev = rev
+            prev_period = period
 
             monthly_records.append({
                 "period": str(row["period_month"]),
                 "revenue": round(rev, 2),
+                "revenue_share_pct": round((rev / total_period_rev) * 100, 2) if total_period_rev else None,
                 "orders": ord_cnt,
                 "units_sold": units,
                 "average_order_value": aov,
                 "growth_rate_pct": growth_pct,
+                "gap_before": gap_before,
             })
 
         # Quarterly aggregation
@@ -162,21 +194,27 @@ class EDAEngine:
 
         quarterly_records = []
         prev_q_rev = None
+        prev_q_period = None
         for _, row in quarterly_group.iterrows():
             rev = float(row["revenue"])
             ord_cnt = int(row["orders"])
             units = int(row["units"])
             aov = round(rev / max(ord_cnt, 1), 2)
-            growth_pct = round(((rev - prev_q_rev) / prev_q_rev) * 100, 2) if (prev_q_rev and prev_q_rev > 0) else None
+            q_period = pd.Period(str(row["period_quarter"]), freq="Q")
+            gap_before = prev_q_period is not None and (q_period - prev_q_period).n != 1
+            growth_pct = round(((rev - prev_q_rev) / prev_q_rev) * 100, 2) if (prev_q_rev and prev_q_rev > 0 and not gap_before) else None
             prev_q_rev = rev
+            prev_q_period = q_period
 
             quarterly_records.append({
                 "period": str(row["period_quarter"]),
                 "revenue": round(rev, 2),
+                "revenue_share_pct": round((rev / total_period_rev) * 100, 2) if total_period_rev else None,
                 "orders": ord_cnt,
                 "units_sold": units,
                 "average_order_value": aov,
                 "growth_rate_pct": growth_pct,
+                "gap_before": gap_before,
             })
 
         # Peak and slowest monthly performance
@@ -193,8 +231,16 @@ class EDAEngine:
 
     def get_top_products_and_categories(self, top_n: int = 10) -> Dict[str, Any]:
         """Calculates top products by revenue and volume, plus category breakdown."""
-        display_col = self.mappings.get("description_col") or self.mappings.get("product_col")
-        prod_col = display_col
+        # A product is its SKU (stock_code); per-line descriptions are used only when no SKU is mapped
+        sku_col = self.mappings.get("product_col")
+        name_col = self.mappings.get("product_name_col")
+        if sku_col and sku_col in self.df.columns:
+            prod_col = sku_col
+        else:
+            prod_col = self.mappings.get("description_col")
+            sku_col = None
+        if not (name_col and name_col in self.df.columns):
+            name_col = None
         rev_col = self.mappings.get("revenue_col")
         qty_col = self.mappings.get("quantity_col")
         cat_col = self.mappings.get("category_col")
@@ -217,9 +263,21 @@ class EDAEngine:
             agg_dict["total_revenue"] = (rev_col, "sum")
         if qty_col:
             agg_dict["units_sold"] = (qty_col, "sum")
-        agg_dict["order_appearances"] = (prod_col, "count")
+        agg_dict["order_appearances"] = (rev_col or qty_col or prod_col, "size")
+        prod_agg = dict(agg_dict)
+        if name_col:
+            prod_agg["product_name"] = (name_col, "first")
 
-        prod_group = self.df.groupby(prod_col, as_index=False).agg(**agg_dict)
+        # dropna=False keeps lines with a NULL key, so the shares add up to the total
+        prod_group = self.df.groupby(prod_col, as_index=False, dropna=False).agg(**prod_agg)
+
+        def _label(row) -> Dict[str, Any]:
+            key = _key(row[prod_col])
+            name = row.get("product_name") if name_col else None
+            out = {"product": str(name) if pd.notna(name) else key}
+            if sku_col:
+                out["stock_code"] = key
+            return out
 
         # Top by revenue
         top_by_rev = []
@@ -228,7 +286,7 @@ class EDAEngine:
             for _, row in sorted_rev.iterrows():
                 r = float(row["total_revenue"])
                 top_by_rev.append({
-                    "product": str(row[prod_col]),
+                    **_label(row),
                     "revenue": round(r, 2),
                     "revenue_share_pct": round((r / max(total_revenue, 1e-9)) * 100, 2),
                     "units_sold": int(row.get("units_sold", 0)),
@@ -242,7 +300,7 @@ class EDAEngine:
             for _, row in sorted_vol.iterrows():
                 u = int(row["units_sold"])
                 top_by_vol.append({
-                    "product": str(row[prod_col]),
+                    **_label(row),
                     "units_sold": u,
                     "volume_share_pct": round((u / max(total_units, 1)) * 100, 2),
                     "revenue": round(float(row.get("total_revenue", 0.0)), 2),
@@ -254,7 +312,7 @@ class EDAEngine:
             for _, row in sorted_vol.iterrows():
                 u = int(row["order_appearances"])
                 top_by_vol.append({
-                    "product": str(row[prod_col]),
+                    **_label(row),
                     "units_sold": u,
                     "volume_share_pct": round((u / total_apps) * 100, 2),
                     "revenue": 0.0,
@@ -264,12 +322,12 @@ class EDAEngine:
         # Category breakdown
         categories = []
         if cat_col and cat_col in self.df.columns:
-            cat_group = self.df.groupby(cat_col, as_index=False).agg(**agg_dict).sort_values("total_revenue" if rev_col else "order_appearances", ascending=False)
+            cat_group = self.df.groupby(cat_col, as_index=False, dropna=False).agg(**agg_dict).sort_values("total_revenue" if rev_col else "order_appearances", ascending=False)
             for _, row in cat_group.iterrows():
                 c_rev = float(row.get("total_revenue", 0.0))
                 c_units = int(row.get("units_sold", 0))
                 categories.append({
-                    "category": str(row[cat_col]),
+                    "category": _key(row[cat_col]),
                     "revenue": round(c_rev, 2),
                     "revenue_share_pct": round((c_rev / max(total_revenue, 1e-9)) * 100, 2),
                     "units_sold": c_units,
@@ -279,6 +337,7 @@ class EDAEngine:
         return {
             "available": True,
             "product_column": prod_col,
+            "grouped_by": "stock_code" if sku_col else "description",
             "top_products_by_revenue": top_by_rev,
             "top_products_by_volume": top_by_vol,
             "category_distribution": categories,
@@ -304,9 +363,10 @@ class EDAEngine:
             agg_dict["revenue"] = (rev_col, "sum")
         if trans_col:
             agg_dict["orders"] = (trans_col, "nunique")
-        agg_dict["record_lines"] = (geo_col, "count")
+        agg_dict["record_lines"] = (rev_col or geo_col, "size")
 
-        geo_group = self.df.groupby(geo_col, as_index=False).agg(**agg_dict).sort_values(
+        # dropna=False keeps the Unknown (NULL country) member, so shares add up to the total
+        geo_group = self.df.groupby(geo_col, as_index=False, dropna=False).agg(**agg_dict).sort_values(
             "revenue" if rev_col else "record_lines", ascending=False
         )
 
@@ -315,7 +375,7 @@ class EDAEngine:
             rev = float(row.get("revenue", 0.0))
             ord_cnt = int(row.get("orders", row["record_lines"]))
             results.append({
-                "region": str(row[geo_col]),
+                "region": _key(row[geo_col]),
                 "revenue": round(rev, 2),
                 "revenue_share_pct": round((rev / max(total_revenue, 1e-9)) * 100, 2),
                 "transactions": ord_cnt,
@@ -326,6 +386,7 @@ class EDAEngine:
             "available": True,
             "geographic_column": geo_col,
             "total_distinct_regions": int(self.df[geo_col].nunique(dropna=True)),
+            "unknown_region_lines": int(self.df[geo_col].isna().sum()),
             "geography_breakdown": results,
         }
 
@@ -438,6 +499,9 @@ class EDAEngine:
 
         cust_group = cust_target_df.groupby(cust_col, as_index=False).agg(**agg_dict)
         total_revenue = float(cust_group["total_spend"].sum()) if "total_spend" in cust_group else 1.0
+        # Pareto shares are of customer-attributed revenue; lines with no customer id are reported, not hidden
+        all_revenue = float(self.df[rev_col].sum()) if rev_col and rev_col in self.df.columns else None
+        excluded_revenue = round(all_revenue - total_revenue, 2) if all_revenue is not None and "total_spend" in cust_group else None
         n_cust = len(cust_group)
 
         # Spend statistics
@@ -493,6 +557,10 @@ class EDAEngine:
                 "revenue_generated_by_top_20_pct": round(top_20_spend, 2),
                 "revenue_share_by_top_20_pct": pareto_share_pct,
                 "follows_pareto_principle": pareto_share_pct >= 75.0,
+                "revenue_basis": "customer_attributed",
+                "analyzed_revenue": round(total_revenue, 2),
+                "excluded_untracked_revenue": excluded_revenue,
+                "excluded_untracked_lines": int(len(self.df) - len(cust_target_df)),
             },
             "top_10_customers": top_customers,
         }
@@ -587,7 +655,7 @@ class EDAEngine:
                 "cancellations_detected": False,
                 "cancelled_records_count": 0,
                 "cancellation_rate_pct": 0.0,
-                "note": "Cleaned dataset contains verified completed transactions with cancellations filtered or nonexistent.",
+                "note": "No cancellation lines in this dataset.",
             }
 
         rate = round((cancelled_rows / max(total_rows, 1)) * 100, 2)

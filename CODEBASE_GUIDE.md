@@ -113,7 +113,9 @@ The application entry point is [`src/app/main.py`](src/app/main.py). It:
 │   ├── raw/                           Original CSV/Excel uploads & benchmark data
 │   └── processed/                     Cleaned transaction & basket CSV files
 ├── migrations/
-│   └── 001_star_schema.sql            PostgreSQL / Supabase star schema DDL
+│   ├── duckdb/001_retail_star_schema.sql  DuckDB star schema, applied to every dataset version (source of truth)
+│   ├── registry/001_initial.sql       SQLite dataset/version/job registry
+│   └── 001_star_schema.sql            Optional Supabase/Postgres export DDL (POST /api/warehouse/migrate only)
 ├── outputs/
 │   ├── dataset_registry.json          Catalog of registered datasets and active flag
 │   ├── preprocessing/                 Cleaning audit summary & data quality CSVs
@@ -294,7 +296,7 @@ Computes verified retail metrics:
 
 ## 7. Data Warehousing & OLAP Architecture
 
-### 7.1 Star Schema ([`migrations/001_star_schema.sql`](migrations/001_star_schema.sql))
+### 7.1 Star Schema ([`migrations/duckdb/001_retail_star_schema.sql`](migrations/duckdb/001_retail_star_schema.sql))
 
 The data warehouse follows a dimensional star schema:
 

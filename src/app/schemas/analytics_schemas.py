@@ -5,7 +5,7 @@ Every request names the dataset explicitly. There is no implicit "active" datase
 no direct file-path access; unknown fields are rejected.
 """
 
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,7 +23,7 @@ class RFMRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset_id: Optional[str] = Field(default=None, description=_DATASET_ID_DESC)
-    k: int = Field(default=4, ge=2, le=10, description="Number of clusters for K-Means.")
+    k: int = Field(default=4, ge=4, le=4, description="Fixed at 4: segment names map one archetype per cluster.")
     random_state: int = Field(default=42, description="Random seed for reproducible results.")
 
 
@@ -43,11 +43,3 @@ class MarketBasketMineRequest(BaseModel):
     min_confidence: float = Field(default=0.30, ge=0.01, le=1.0)
     min_lift: float = Field(default=1.0, ge=0.0)
     sample_size: Optional[int] = Field(default=15000, ge=100, le=100000)
-
-
-class AnalyticsGenericResponse(BaseModel):
-    status: str
-    dataset_id: str
-    dataset_name: str
-    data: Dict[str, Any]
-    error: Optional[str] = None

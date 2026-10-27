@@ -23,7 +23,6 @@ from src.profiling.column_role_detector import (
     ROLE_MONETARY,
     ROLE_QUANTITY,
     ROLE_GEOGRAPHIC,
-    ROLE_CATEGORICAL_DIM,
 )
 
 

@@ -314,7 +314,7 @@ The DuckDB warehouse is the source of truth. The older Supabase star-schema expo
 ## 🧪 Testing
 
 ```bash
-python -m pytest -q                       # full suite (about 3 minutes; includes the Node tests if Node.js is installed)
+python -m pytest -q --ignore=tests/ui_cube.py --ignore=tests/ui_smoke.py   # full suite (~35 min measured on the dev laptop; includes the Node tests if Node.js is installed)
 python -m pytest -q tests/test_olap_state.py tests/test_olap_engine.py tests/test_olap_stress.py
 node --test tests/js/olap_core.test.cjs tests/js/olap_store.test.cjs   # cube frontend unit tests (Node 18+)
 python tests/ui_smoke.py --skip-sample    # optional headless Chrome/Edge check of the dashboard

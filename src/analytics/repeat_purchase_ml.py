@@ -5,7 +5,7 @@ Implements temporal train-test splitting (zero lookahead leakage), feature engin
 and benchmarks Baseline vs. Logistic Regression vs. Random Forest.
 """
 
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, Optional, Any, Tuple
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import train_test_split
@@ -23,6 +23,15 @@ from sklearn.metrics import (
 )
 
 from src.analytics.dataset_resolver import DatasetResolver
+
+
+class InsufficientHistory(ValueError):
+    """The data cannot fill the observation and prediction windows."""
+
+
+def _auc(y_true, scores) -> Optional[float]:
+    """ROC-AUC, or None when the test split holds one class (AUC is undefined, not 0.5)."""
+    return round(float(roc_auc_score(y_true, scores)), 4) if len(np.unique(y_true)) > 1 else None
 
 
 class RepeatPurchaseML:
@@ -126,14 +135,17 @@ class RepeatPurchaseML:
 
         # Observation window: strictly on or before cutoff date
         obs_df = clean_df[clean_df[date_col] <= cutoff_date].copy()
-        # Prediction window: strictly after cutoff date
-        pred_df = clean_df[clean_df[date_col] > cutoff_date].copy()
+        # Prediction window: strictly after cutoff date. Only real purchases (revenue > 0) count as a
+        # repurchase; a cancellation or return in the window is not a return visit.
+        pred_df = clean_df[(clean_df[date_col] > cutoff_date) & (clean_df[rev_col] > 0)].copy()
 
         obs_customers = obs_df[cust_col].unique()
         pred_customers = set(pred_df[cust_col].unique())
 
         if len(obs_customers) < 10:
-            raise ValueError("Too few active customers in observation window to train model.")
+            raise InsufficientHistory(
+                f"Only {len(obs_customers)} customers purchased on or before the cutoff "
+                f"{cutoff_date.strftime('%Y-%m-%d')}; at least 10 are needed to train a model.")
 
         # Vectorized groupby aggregation on observation window
         agg_kwargs = {
@@ -173,10 +185,15 @@ class RepeatPurchaseML:
 
         window_meta = {
             "prediction_window_days": prediction_window_days,
+            "observation_start": clean_df[date_col].min().strftime("%Y-%m-%d"),
             "cutoff_date": cutoff_date.strftime("%Y-%m-%d"),
+            "prediction_start_exclusive": cutoff_date.strftime("%Y-%m-%d"),
             "max_date": max_date.strftime("%Y-%m-%d"),
+            "observation_window": "Features use only lines dated on or before cutoff_date.",
+            "prediction_window": f"Target = 1 if the customer has a purchase (revenue > 0) after cutoff_date, up to max_date ({prediction_window_days} days).",
             "total_observation_customers": len(feature_df),
             "repurchased_customers": int(y.sum()),
+            "not_repurchased_customers": int(len(y) - y.sum()),
             "repurchase_rate_pct": round((y.sum() / len(y)) * 100, 2),
         }
 
@@ -190,7 +207,16 @@ class RepeatPurchaseML:
         if not suitability["is_supported"]:
             return suitability
 
-        X, y, window_meta = self.prepare_features_and_target(prediction_window_days)
+        try:
+            X, y, window_meta = self.prepare_features_and_target(prediction_window_days)
+        except InsufficientHistory as exc:
+            return {
+                "is_supported": False,
+                "status": "INSUFFICIENT_HISTORY",
+                "reason": str(exc),
+                "missing_fields": ["sufficient_observation_window_customers"],
+                "recommendation": "Use a shorter prediction window or a dataset with more customer history before the cutoff.",
+            }
 
         # Check target class distribution
         pos_count = int(y.sum())
@@ -219,7 +245,7 @@ class RepeatPurchaseML:
         y_pred_base = baseline.predict(X_test)
         base_acc = round(float(accuracy_score(y_test, y_pred_base)), 4)
         base_prob = baseline.predict_proba(X_test)[:, 1] if len(np.unique(y_train)) > 1 else y_pred_base
-        base_auc = round(float(roc_auc_score(y_test, base_prob)), 4) if len(np.unique(y_test)) > 1 else 0.5000
+        base_auc = _auc(y_test, base_prob)
 
         # 2. Model 1: Logistic Regression with StandardScaler
         scaler = StandardScaler()
@@ -239,7 +265,7 @@ class RepeatPurchaseML:
             "precision": round(float(precision_score(y_test, y_pred_lr, zero_division=0)), 4),
             "recall": round(float(recall_score(y_test, y_pred_lr, zero_division=0)), 4),
             "f1_score": round(float(f1_score(y_test, y_pred_lr, zero_division=0)), 4),
-            "roc_auc": round(float(roc_auc_score(y_test, y_prob_lr)), 4) if len(np.unique(y_test)) > 1 else 0.5,
+            "roc_auc": _auc(y_test, y_prob_lr),
             "confusion_matrix": {
                 "true_positive": int(tp_lr),
                 "false_positive": int(fp_lr),
@@ -273,7 +299,7 @@ class RepeatPurchaseML:
             "precision": round(float(precision_score(y_test, y_pred_rf, zero_division=0)), 4),
             "recall": round(float(recall_score(y_test, y_pred_rf, zero_division=0)), 4),
             "f1_score": round(float(f1_score(y_test, y_pred_rf, zero_division=0)), 4),
-            "roc_auc": round(float(roc_auc_score(y_test, y_prob_rf)), 4) if len(np.unique(y_test)) > 1 else 0.5,
+            "roc_auc": _auc(y_test, y_prob_rf),
             "confusion_matrix": {
                 "true_positive": int(tp_rf),
                 "false_positive": int(fp_rf),
@@ -326,7 +352,25 @@ class RepeatPurchaseML:
             },
         ]
 
-        best_model = "Logistic Regression" if lr_metrics["roc_auc"] >= rf_metrics["roc_auc"] else "Random Forest"
+        lr_auc, rf_auc = lr_metrics["roc_auc"], rf_metrics["roc_auc"]
+        if lr_auc is None or rf_auc is None:
+            # One-class test split: AUC is undefined, so no model is ranked on it
+            best_model = None
+            metric_note = "ROC-AUC is undefined because the test split contains a single class; no best model is selected."
+            interpretation = metric_note
+        else:
+            best_model = "Logistic Regression" if lr_auc >= rf_auc else "Random Forest"
+            max_auc = max(lr_auc, rf_auc)
+            metric_note = None
+            versus = (
+                f"above the majority-class baseline ROC-AUC of {base_auc:.3f}" if max_auc > base_auc
+                else f"which does not beat the majority-class baseline ROC-AUC of {base_auc:.3f}"
+            )
+            interpretation = f"The {best_model} model achieved the highest ROC-AUC of {max_auc:.3f}, {versus}."
+        interpretation += (
+            f" The top predictive signal is '{rf_importances[0]['feature']}' ({rf_importances[0]['importance_pct']}% relative importance), "
+            f"followed by '{rf_importances[1]['feature']}'."
+        )
 
         return {
             "is_supported": True,
@@ -336,11 +380,26 @@ class RepeatPurchaseML:
             "train_test_split": {
                 "train_samples": len(X_train),
                 "test_samples": len(X_test),
+                "train_positive": int(y_train.sum()),
+                "train_negative": int(len(y_train) - y_train.sum()),
+                "test_positive": int(y_test.sum()),
+                "test_negative": int(len(y_test) - y_test.sum()),
+                "train_repurchase_rate_pct": round((y_train.sum() / len(y_train)) * 100, 2),
                 "test_repurchase_rate_pct": round((y_test.sum() / len(y_test)) * 100, 2),
+                "stratified": can_stratify,
                 "target_window": f"Forward {prediction_window_days}-day repurchase strictly after {window_meta['cutoff_date']}",
-                "evaluation_method": "Stratified out-of-sample holdout test split (80/20)",
-                "leakage_guard": "Strict observation window eliminates future information from predictive features.",
+                "evaluation_method": (
+                    "Stratified out-of-sample holdout test split (80/20)" if can_stratify
+                    else "Random (non-stratified) out-of-sample holdout split (80/20)"
+                ),
+                "leakage_guard": "Strict observation window eliminates future information from predictive features; the scaler is fit on the training split only.",
             },
+            "class_balance": {
+                "positive": pos_count,
+                "negative": neg_count,
+                "positive_rate_pct": window_meta["repurchase_rate_pct"],
+            },
+            "metric_note": metric_note,
             "best_performing_model": best_model,
             "models": {
                 "baseline": {"accuracy": base_acc, "roc_auc": base_auc},
@@ -352,10 +411,5 @@ class RepeatPurchaseML:
                 "logistic_regression_coefficients": lr_coefs,
                 "random_forest_importances": rf_importances,
             },
-            "academic_interpretation": (
-                f"The {best_model} model achieved the highest discriminative ability with an ROC-AUC of "
-                f"{max(lr_metrics['roc_auc'], rf_metrics['roc_auc']):.3f}, substantially exceeding the majority-class baseline. "
-                f"The top predictive signal is '{rf_importances[0]['feature']}' ({rf_importances[0]['importance_pct']}% relative importance), "
-                f"followed by '{rf_importances[1]['feature']}'."
-            ),
+            "academic_interpretation": interpretation,
         }

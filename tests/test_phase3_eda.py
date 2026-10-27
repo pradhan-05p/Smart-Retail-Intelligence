@@ -193,3 +193,34 @@ def test_price_only_column_is_not_treated_as_revenue():
     rev_col = meta["column_mappings"]["revenue_col"]
     assert rev_col != "price"
     assert resolved[rev_col].sum() == 10 * 2.0 + 1 * 5.0 + 2 * 1.5
+
+
+def test_eda_sku_grouping_unknown_members_and_gap_growth():
+    """Products group by SKU, NULL members become 'Unknown' (shares add up), growth skips month gaps."""
+    df = pd.DataFrame({
+        "invoice_no": ["1", "2", "3", "4"],
+        "stock_code": ["A1", "A1", "B2", None],
+        "description": ["MUG RED", "RED MUG", "JAR", "BAG"],
+        "product_name": ["RED MUG", "RED MUG", "JAR", None],
+        "country": ["UK", None, "UK", "FR"],
+        "invoice_date": pd.to_datetime(["2025-01-05", "2025-02-05", "2025-04-05", "2025-04-06"]),
+        "total_revenue": [10.0, 20.0, 30.0, 40.0],
+    })
+    mappings = {"transaction_col": "invoice_no", "product_col": "stock_code", "description_col": "description",
+                "product_name_col": "product_name", "geo_col": "country", "date_col": "invoice_date",
+                "revenue_col": "total_revenue", "quantity_col": None, "customer_col": None, "category_col": None}
+    eng = EDAEngine(df, mappings)
+
+    prods = eng.get_top_products_and_categories()["top_products_by_revenue"]
+    mug = next(p for p in prods if p.get("stock_code") == "A1")
+    assert mug["product"] == "RED MUG" and mug["revenue"] == 30.0
+    assert round(sum(p["revenue_share_pct"] for p in prods), 2) == 100.0
+
+    geo = eng.get_geographic_insights()["geography_breakdown"]
+    assert any(g["region"] == "Unknown" and g["revenue"] == 20.0 for g in geo)
+    assert round(sum(g["revenue_share_pct"] for g in geo), 2) == 100.0
+
+    months = {m["period"]: m for m in eng.get_revenue_trends()["monthly_trends"]}
+    assert months["2025-02"]["growth_rate_pct"] == 100.0
+    assert months["2025-04"]["gap_before"] is True and months["2025-04"]["growth_rate_pct"] is None
+    assert round(sum(m["revenue_share_pct"] for m in months.values()), 2) == 100.0

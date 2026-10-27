@@ -1,8 +1,5 @@
 {
   "scripts": {
     "test:js": "node --test tests/js/olap_core.test.cjs tests/js/olap_store.test.cjs"
-  },
-  "dependencies": {
-    "@supabase/server": "^1.9.2"
   }
 }

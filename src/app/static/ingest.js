@@ -21,8 +21,11 @@ const ingest = {
   inspection: null,
   jobId: null,
   pollTimer: null,
+  staging: false,
   lastFocus: null,
 };
+
+let examplesSeq = 0;
 
 const STAGE_LABELS = {
   queued: 'Queued',
@@ -198,6 +201,8 @@ function onIngestKeydown(e) {
 async function openIngestModal(opts = {}) {
   const modal = ingestEl('ingest-modal');
   if (!modal) return;
+  // A sample copy is already in flight: another POST would register a duplicate dataset.
+  if (opts.sampleId && ingest.staging) return;
   ingest.lastFocus = document.activeElement;
   resetIngest();
   modal.hidden = false;
@@ -205,8 +210,11 @@ async function openIngestModal(opts = {}) {
   const limit = state.config?.limits?.max_upload_bytes;
   const lim = ingestEl('ingest-limits');
   if (lim && limit) lim.textContent = `CSV (comma, semicolon, tab or pipe delimited) · up to ${fmtBytes(limit)}`;
+  const sampleBtns = document.querySelectorAll('[data-action="load-sample"]');
   try {
     if (opts.sampleId) {
+      ingest.staging = true;
+      sampleBtns.forEach(b => { b.disabled = true; });
       showIngestStep('select');
       setUploadStatus('Copying the bundled sample and inspecting it…', 0.5);
       ingestEl('ingest-upload-progress').hidden = false;
@@ -217,6 +225,11 @@ async function openIngestModal(opts = {}) {
     }
   } catch (err) {
     showIngestError(err.message);
+  } finally {
+    if (opts.sampleId) {
+      ingest.staging = false;
+      sampleBtns.forEach(b => { b.disabled = false; });
+    }
   }
   setTimeout(() => {
     const first = modal.querySelector('.ingest-step:not([hidden]) button:not([disabled]), .ingest-step:not([hidden]) select');
@@ -657,7 +670,11 @@ async function startIngest() {
 async function discardUpload() {
   if (!ingest.datasetId) return;
   const name = ingest.dataset?.display_name || 'this upload';
-  if (!confirm(`Discard "${name}"? The uploaded file is deleted from the server.`)) return;
+  // A ready dataset loses its published warehouse and audit too, not just the file.
+  const what = ingest.dataset?.selectable
+    ? 'This permanently deletes the uploaded file, its warehouse and its data-quality audit.'
+    : 'The uploaded file is deleted from the server.';
+  if (!confirm(`Discard "${name}"? ${what}`)) return;
   try {
     await api(`${API}/datasets/${encodeURIComponent(ingest.datasetId)}`, { method: 'DELETE' });
     if (state.datasetId === ingest.datasetId) clearSelection('Dataset deleted');
@@ -679,8 +696,11 @@ function startJobPolling() {
   stopJobPolling();
   const tick = async () => {
     if (!ingest.jobId) return;
+    // stopJobPolling()/startJobPolling() replace pollTimer; a tick resolving after that must not re-arm.
+    const myTimer = ingest.pollTimer;
     try {
       const job = await api(`${API}/jobs/${encodeURIComponent(ingest.jobId)}`);
+      if (ingest.pollTimer !== myTimer) return;
       renderJob(job);
       if (['succeeded', 'failed', 'cancelled'].includes(job.status)) {
         ingest.pollTimer = null;
@@ -688,7 +708,10 @@ function startJobPolling() {
         return;
       }
     } catch (err) {
+      if (ingest.pollTimer !== myTimer) return;
       showIngestError(`Could not read job status: ${err.message}`);
+      // 4xx (e.g. job or dataset deleted) will not fix itself; stop instead of retrying forever.
+      if (err.status >= 400 && err.status < 500) { stopJobPolling(); return; }
     }
     ingest.pollTimer = setTimeout(tick, POLL_MS);
   };
@@ -730,9 +753,11 @@ async function cancelJob() {
 
 async function handleJobFinished(job) {
   await loadDatasets();
+  // Audit the job's own version: after a failed reload the dataset's current version is the old published one.
+  const vq = job.version != null ? `?version=${encodeURIComponent(job.version)}` : '';
   if (job.status === 'succeeded') {
     try {
-      const audit = await api(`${API}/datasets/${encodeURIComponent(job.dataset_id)}/audit`);
+      const audit = await api(`${API}/datasets/${encodeURIComponent(job.dataset_id)}/audit${vq}`);
       renderIngestResult(audit);
       showIngestStep('done');
     } catch (err) {
@@ -745,7 +770,7 @@ async function handleJobFinished(job) {
   } else {
     showIngestError(job.error || 'The load failed.');
     try {
-      const audit = await api(`${API}/datasets/${encodeURIComponent(job.dataset_id)}/audit`);
+      const audit = await api(`${API}/datasets/${encodeURIComponent(job.dataset_id)}/audit${vq}`);
       renderIngestResult(audit);
       showIngestStep('done');
       return;
@@ -1005,7 +1030,7 @@ function renderAudit(res) {
     ['Service codes excluded', m.cleaning?.exclude_service_codes ? 'Yes' : 'No'],
     ['Loaded at', String(m.built_at || '').replace('T', ' ')],
     ['Pipeline / schema version', `${m.pipeline_version || '—'} / ${m.schema_version || '—'}`],
-    ['Configuration fingerprint', cfg.pipeline_version ? `${Object.keys(cfg.mapping_by_name || {}).filter(k => cfg.mapping_by_name[k]).length} mapped roles` : '—'],
+    ['Mapped roles', cfg.pipeline_version ? `${Object.keys(cfg.mapping_by_name || {}).filter(k => cfg.mapping_by_name[k]).length} mapped roles` : '—'],
   ], 'No source information recorded.', 2);
 
   const p = m.profiles || {};
@@ -1115,11 +1140,13 @@ async function showAuditExamples(kind, code) {
   const table = $('#audit-examples-table');
   const title = $('#audit-examples-title');
   if (!box || !state.datasetId) return;
+  const my = ++examplesSeq;
   box.hidden = false;
   title.textContent = `Loading examples for ${code}…`;
   table.textContent = '';
   try {
     const res = await dsFetch(`${API}/datasets/${encodeURIComponent(state.datasetId)}/issues?${new URLSearchParams({ kind, code, limit: 20 })}`);
+    if (my !== examplesSeq) return;
     title.textContent = `${kind === 'rejected' ? 'Rejected' : kind === 'excluded' ? 'Excluded' : 'Flagged'} records — ${code} (raw values as uploaded, up to 20)`;
     const header = ['Line', ...(res.columns || [])];
     const rows = (res.samples || []).map(s => [s.line_no, ...(s.values || [])]);
@@ -1127,7 +1154,7 @@ async function showAuditExamples(kind, code) {
     buildTable(table, header, rows);
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
-    if (isCancelled(err)) return;
+    if (isCancelled(err) || my !== examplesSeq) return;
     title.textContent = `Examples could not be loaded: ${err.message}`;
   }
 }

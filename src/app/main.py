@@ -141,7 +141,6 @@ app.include_router(profiling_router, prefix=settings.API_V1_STR)
 app.include_router(analytics_router, prefix=settings.API_V1_STR)
 app.include_router(warehouse_router, prefix=settings.API_V1_STR)
 app.include_router(olap_router, prefix=settings.API_V1_STR)
-app.include_router(olap_router, prefix="/api/v1")  # versioned compatibility
 
 
 @app.get("/", tags=["Dashboard"])

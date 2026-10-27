@@ -12,11 +12,9 @@ python-dotenv>=1.0.0
 pandas>=2.2.0
 numpy>=1.26.0
 openpyxl>=3.1.2
-scipy==1.15.3              # imported directly by src/analytics/eda_engine.py (tested version)
 
-# Machine Learning & Data Mining
+# Machine Learning & Data Mining (scikit-learn pulls in scipy and joblib)
 scikit-learn>=1.4.0
-joblib>=1.3.2
 mlxtend>=0.23.0
 
 # Embedded DuckDB warehouse (source of truth; one database per dataset version).

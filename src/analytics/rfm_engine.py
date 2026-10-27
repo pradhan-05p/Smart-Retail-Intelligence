@@ -4,7 +4,7 @@ Computes log-transformed, StandardScaler-normalized K-Means clustering (k=4)
 with academic reproducibility and transparent feasibility guardrails for arbitrary datasets.
 """
 
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, Optional, Any
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import StandardScaler
@@ -12,6 +12,9 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 
 from src.analytics.dataset_resolver import DatasetResolver
+
+# DECISION.md: any account with recency > 180 days must be At Risk / Hibernating
+RECENCY_GUARDRAIL_DAYS = 180
 
 
 class RFMEngine:
@@ -94,17 +97,19 @@ class RFMEngine:
         # Reference date is max date + 1 day
         ref_date = clean_df[date_col].max() + pd.Timedelta(days=1)
 
-        # Aggregate per customer
-        agg_kwargs = {
-            "recency": (date_col, lambda dates: int((ref_date - dates.max()).days)),
-            "monetary": (rev_col, "sum"),
-        }
-        if trans_col and trans_col in clean_df.columns:
+        # Recency and frequency count purchases only: cancellations/returns (revenue <= 0) are not visits.
+        # Monetary stays net spend (purchases minus returns).
+        purchases = clean_df[clean_df[rev_col] > 0]
+        agg_kwargs = {"recency": (date_col, lambda dates: int((ref_date - dates.max()).days))}
+        if trans_col and trans_col in purchases.columns:
             agg_kwargs["frequency"] = (trans_col, "nunique")
         else:
             agg_kwargs["frequency"] = (cust_col, "count")
 
-        rfm = clean_df.groupby(cust_col, as_index=False).agg(**agg_kwargs)
+        rfm = purchases.groupby(cust_col, as_index=False).agg(**agg_kwargs)
+        net_spend = clean_df.groupby(cust_col)[rev_col].sum()
+        rfm["monetary"] = rfm[cust_col].map(net_spend)
+        self.excluded_no_purchase_customers = int(clean_df[cust_col].nunique() - len(rfm))
         # Ensure values are strictly non-negative
         rfm["monetary"] = rfm["monetary"].clip(lower=0.01)
         rfm["recency"] = rfm["recency"].clip(lower=1)
@@ -129,6 +134,14 @@ class RFMEngine:
 
         rfm = self.compute_rfm_table()
         cust_col = self.mappings["customer_col"]
+        if len(rfm) < max(k + 1, 5):
+            return {
+                "is_supported": False,
+                "status": "NOT_SUPPORTED",
+                "reason": f"Only {len(rfm)} customers have at least one purchase (revenue > 0); k={k} clustering needs at least {max(k + 1, 5)}.",
+                "missing_fields": ["sufficient_customer_population"],
+                "excluded_no_purchase_customers": self.excluded_no_purchase_customers,
+            }
 
         # 1. Log transform skewed features
         rfm_log = pd.DataFrame()
@@ -220,27 +233,41 @@ class RFMEngine:
         for idx, cid in enumerate(assigned_order):
             segment_mapping[cid] = ordered_archetypes[idx % len(ordered_archetypes)]
 
-        # Recency guardrail: Champions MUST have recent transactions (recency <= 180 days).
-        # Lapsed or dormant buyers with historical spending (e.g. Customer 12346 with recency 326d)
-        # must be classified as At Risk, never Champions.
+        # Recency guardrail (DECISION.md): ANY account with recency > 180 days is At Risk or Hibernating,
+        # whatever its cluster. Lapsed buyers with historical spending (e.g. Customer 12346 with
+        # recency 326d) are therefore At Risk, never Champions or Loyal Customers.
+        lapsed_names = (segment_archetypes["at_risk"]["name"], segment_archetypes["hibernating"]["name"])
+
         def _get_customer_segment(row):
             base_name = segment_mapping[row["cluster"]]["name"]
-            if base_name == "Champions" and row["recency"] > 180:
-                return "At Risk"
+            if row["recency"] > RECENCY_GUARDRAIL_DAYS and base_name not in lapsed_names:
+                return segment_archetypes["at_risk"]["name"]
             return base_name
 
         rfm["segment_name"] = rfm.apply(_get_customer_segment, axis=1)
+        guardrail_reassigned = int((rfm["segment_name"] != rfm["cluster"].map(lambda c: segment_mapping[c]["name"])).sum())
 
-        # Format output segments table
+        # Segment cards are built from the final per-customer labels, so they agree with the assignments
+        archetype_by_name = {a["name"]: a for a in segment_archetypes.values()}
+        segment_summary = rfm.groupby("segment_name").agg(
+            customer_count=(cust_col, "count"),
+            mean_recency=("recency", "mean"),
+            median_recency=("recency", "median"),
+            mean_frequency=("frequency", "mean"),
+            median_frequency=("frequency", "median"),
+            mean_monetary=("monetary", "mean"),
+            total_monetary=("monetary", "sum"),
+            cluster_ids=("cluster", lambda s: sorted(int(c) for c in s.unique())),
+        ).reset_index()
+
         segments_output = []
-        for _, row in cluster_summary.iterrows():
-            c_id = int(row["cluster"])
-            arch = segment_mapping[c_id]
+        for _, row in segment_summary.iterrows():
+            arch = archetype_by_name[row["segment_name"]]
             c_count = int(row["customer_count"])
             c_rev = float(row["total_monetary"])
 
             segments_output.append({
-                "cluster_id": c_id,
+                "cluster_ids": row["cluster_ids"],
                 "segment_name": arch["name"],
                 "description": arch["description"],
                 "strategy": arch["strategy"],
@@ -283,6 +310,23 @@ class RFMEngine:
                 "silhouette_score": sil_score,
                 "total_customers_clustered": total_customers,
                 "total_revenue_clustered": round(total_revenue, 2),
+                "feature_definitions": {
+                    "recency": "Days from the customer's last purchase (revenue > 0) to the day after the dataset's last date.",
+                    "frequency": "Distinct invoices with revenue > 0 (purchase lines when no invoice column is mapped).",
+                    "monetary": "Net spend: sum of line revenue including returns, floored at 0.01 before log scaling.",
+                },
+                "eligibility": {
+                    "customers_with_lines": int(suitability["unique_customers"]),
+                    "excluded_no_purchase_customers": self.excluded_no_purchase_customers,
+                    "excluded_reason": "Customers whose only lines are cancellations/returns (revenue <= 0) have no purchase to date.",
+                    "excluded_untracked_lines": int(self.df[cust_col].isna().sum()),
+                    "untracked_reason": "Lines without a customer id belong to no customer and are not clustered.",
+                },
+                "recency_guardrail": {
+                    "threshold_days": RECENCY_GUARDRAIL_DAYS,
+                    "rule": "Any customer with recency above the threshold is labelled At Risk unless already At Risk or Hibernating.",
+                    "customers_reassigned": guardrail_reassigned,
+                },
             },
             "segments": segments_output,
             "sample_customer_assignments": sample_assignments,

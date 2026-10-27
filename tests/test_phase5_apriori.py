@@ -135,3 +135,29 @@ def test_api_basket_endpoints(retail_dataset):
     assert rec_res.status_code == 200, rec_res.text
     recommended = [r["recommended_product"] for r in rec_res.json()["data"]["recommendations"]]
     assert lantern in recommended
+
+
+def test_mapped_single_item_invoices_do_not_fabricate_baskets():
+    """With mapped invoice/product columns, single-item invoices give no baskets (no text splitting)."""
+    df = pd.DataFrame({"invoice_no": ["1", "2", "3", "4"],
+                       "description": ["SET OF 3 TINS, PANTRY", "MUG, RED", "JAR, BLUE", "BAG"]})
+    engine = MarketBasketEngine(df, {"transaction_col": "invoice_no", "description_col": "description", "product_col": None})
+    assert engine._prepare_transactions() == ([], 4)
+    assert engine.check_suitability()["is_supported"] is False
+
+
+def test_cancellations_excluded_and_rule_count_uncapped(sample_basket_df):
+    """'C' invoices / non-positive quantities are not baskets; the discovered rule count is not the list cap."""
+    cancels = pd.DataFrame({"invoice_no": ["C9", "C9"], "description": ["T-Shirt", "Mouse Pad"],
+                            "quantity": [-1, -1], "unit_price": [15.0, 15.0]})
+    engine = MarketBasketEngine(pd.concat([sample_basket_df, cancels], ignore_index=True))
+    baskets, total = engine._prepare_transactions()
+    assert total == 8 and all(not ("T-Shirt" in b and "Mouse Pad" in b) for b in baskets)
+
+    full = engine.mine_rules(min_support=0.1, min_confidence=0.1, max_rules=None)["metadata"]
+    capped = engine.mine_rules(min_support=0.1, min_confidence=0.1, max_rules=2)["metadata"]
+    assert capped["rules_returned"] == 2
+    assert capped["association_rules_discovered"] == full["association_rules_discovered"] > 2
+
+    rec = engine.get_product_recommendations("Wireless Mouse", min_support=0.1, min_confidence=0.1)
+    assert rec["thresholds"]["min_support"] == 0.1 and rec["recommendations_found"] > 0

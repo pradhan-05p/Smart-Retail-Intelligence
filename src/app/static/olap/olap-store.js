@@ -179,20 +179,6 @@
       dispatch,
       undo: () => travel('undo'),
       redo: () => travel('redo'),
-      async reload() {
-        if (!s.state) return;
-        const ticket = begin('reload');
-        try {
-          const res = await request(ticket, '/olap/query', { state: s.state });
-          if (!current(ticket)) return;
-          finish(ticket);
-          Object.assign(s, { result: res.result, resultKey: res.result_key, status: 'ready', error: null });
-          emit({ type: 'result', reason: 'reload', prevResult: s.result });
-        } catch (err) {
-          finish(ticket);
-          fail(ticket, err, { reason: 'reload' });
-        }
-      },
       _debug: () => ({ seq, generation, inflight: Boolean(inflight) }),
     };
   }

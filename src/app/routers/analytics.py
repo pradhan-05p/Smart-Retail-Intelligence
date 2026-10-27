@@ -116,7 +116,7 @@ def run_rfm_clustering(request: RFMRunRequest):
 @router.get("/rfm/segments", summary="Quick fetch of customer RFM segments")
 def get_rfm_segments(
     dataset_id: Optional[str] = Query(None, description=_DATASET_QUERY),
-    k: int = Query(4, ge=2, le=10),
+    k: int = Query(4, ge=4, le=4, description="Fixed at 4: segment names map one archetype per cluster."),
 ):
     df, meta = DatasetResolver.resolve_dataset(dataset_id=dataset_id)
     with _engine_errors():
@@ -166,11 +166,15 @@ def get_product_recommendations(
     product_query: str = Query(..., min_length=1, max_length=200),
     dataset_id: Optional[str] = Query(None, description=_DATASET_QUERY),
     top_n: int = Query(5, ge=1, le=20),
+    min_support: float = Query(0.02, ge=0.0001, le=1.0),
+    min_confidence: float = Query(0.30, ge=0.01, le=1.0),
+    min_lift: float = Query(1.0, ge=0.0),
 ):
     from src.analytics.market_basket import MarketBasketEngine
 
     df, meta = DatasetResolver.resolve_dataset(dataset_id=dataset_id)
     with _engine_errors():
         result = MarketBasketEngine(df, meta["column_mappings"]).get_product_recommendations(
-            product_query=product_query, top_n=top_n)
+            product_query=product_query, top_n=top_n, min_support=min_support,
+            min_confidence=min_confidence, min_lift=min_lift)
     return _envelope(meta, result)

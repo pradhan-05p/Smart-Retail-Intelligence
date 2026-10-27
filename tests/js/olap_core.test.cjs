@@ -25,7 +25,8 @@ test('decimal strings are rounded exactly (half away from zero), never through f
   assert.equal(Core.roundDecimal('999.995', 2), '1000.00');
   assert.equal(Core.roundDecimal('1.015', 2), '1.02');           // a float would give 1.01
   assert.equal(Core.roundDecimal('123456789012345.675', 2), '123456789012345.68');
-  assert.equal(Core.formatMoney('-1234.5'), '-£1,234.50');
+  assert.equal(Core.formatMoney('-1234.5'), '-1,234.50');          // no currency metadata → neutral
+  assert.equal(Core.formatMoney('-1234.5', '$'), '-$1,234.50');
   assert.equal(Core.formatMoney(null), '—');
   assert.equal(Core.formatQuantity('10513952'), '10,513,952');
   assert.equal(Core.formatQuantity('2.5000'), '2.5');

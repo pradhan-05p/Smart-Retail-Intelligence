@@ -4,7 +4,7 @@ Mines frequent itemsets and association rules (Support, Confidence, Lift)
 across arbitrary retail transaction and POS datasets.
 """
 
-from typing import Dict, List, Optional, Any, Set, Tuple
+from typing import Dict, List, Optional, Any, Tuple
 import pandas as pd
 import numpy as np
 
@@ -79,6 +79,11 @@ class MarketBasketEngine:
         # Format 1: Standard vertical format (trans_id, prod_name)
         if trans_col and prod_col and trans_col in self.df.columns and prod_col in self.df.columns:
             clean_df = self.df.dropna(subset=[trans_col, prod_col]).copy()
+            # Cancellations / returns are not purchases (ingestion cleaning is optional, so drop them here)
+            qty_col = self.mappings.get("quantity_col")
+            if qty_col and qty_col in clean_df.columns:
+                clean_df = clean_df[pd.to_numeric(clean_df[qty_col], errors="coerce") > 0]
+            clean_df = clean_df[~clean_df[trans_col].astype(str).str.strip().str.upper().str.startswith("C")]
             clean_df = clean_df[
                 ~clean_df[prod_col].astype(str).str.strip().str.upper().isin(NON_MERCHANDISE_CODES)
             ]
@@ -94,6 +99,9 @@ class MarketBasketEngine:
                     idx = np.random.choice(len(multi_item_baskets), size=sample_size, replace=False)
                     multi_item_baskets = [multi_item_baskets[i] for i in idx]
                 return multi_item_baskets, total_orders
+            # Mapped transaction + product columns are authoritative: single-item invoices mean no
+            # baskets, never baskets invented by splitting description text in the formats below.
+            return [], total_orders
 
         # Format 2: Delimited items column (e.g. "milk, bread, butter")
         for col in self.df.columns:
@@ -162,18 +170,19 @@ class MarketBasketEngine:
         min_lift: float = 1.0,
         max_len: int = 3,
         sample_size: Optional[int] = 15000,
-        **kwargs,
+        max_rules: Optional[int] = 50,
     ) -> Dict[str, Any]:
         """
-        Executes Apriori association rule mining.
-        
+        Executes Apriori association rule mining with exactly the requested thresholds.
+
         Args:
             min_support: Minimum itemset support threshold (e.g. 0.02 = 2%)
             min_confidence: Minimum rule confidence threshold (e.g. 0.30 = 30%)
             min_lift: Minimum lift threshold (e.g. 1.0 for positive affinity)
             max_len: Maximum itemset length (default: 3)
             sample_size: Sample transactions cap for ultra-fast response on massive benchmarks
-            
+            max_rules: Cap on the returned rules list (None = all); the discovered count is never capped
+
         Returns:
             Structured frequent itemsets, association rules, and cross-sell metrics.
         """
@@ -210,23 +219,8 @@ class MarketBasketEngine:
         except Exception:
             frequent_itemsets = pd.DataFrame()
 
-        # If zero frequent itemsets found and adaptive fallback explicitly enabled
+        # Thresholds are never lowered (DECISION.md); kept in metadata for the documented contract
         threshold_adjusted = False
-        if frequent_itemsets.empty and kwargs.get("allow_adaptive_fallback", False):
-            for s in [max(min_support / 2, 0.005), 0.002, 0.001]:
-                try:
-                    frequent_itemsets = apriori(
-                        df_encoded,
-                        min_support=s,
-                        use_colnames=True,
-                        max_len=max_len,
-                    )
-                    if not frequent_itemsets.empty:
-                        effective_support = s
-                        threshold_adjusted = True
-                        break
-                except Exception:
-                    continue
 
         if frequent_itemsets.empty:
             return {
@@ -269,22 +263,6 @@ class MarketBasketEngine:
         except Exception:
             rules_df = pd.DataFrame()
 
-        # If zero rules and adaptive fallback explicitly enabled
-        if rules_df.empty and kwargs.get("allow_adaptive_fallback", False):
-            for c in [0.20, 0.15]:
-                try:
-                    rules_df = association_rules(
-                        frequent_itemsets,
-                        metric="confidence",
-                        min_threshold=c,
-                    )
-                    if not rules_df.empty:
-                        effective_confidence = c
-                        threshold_adjusted = True
-                        break
-                except Exception:
-                    continue
-
         # Filter by min_lift
         if not rules_df.empty and "lift" in rules_df.columns:
             rules_df = rules_df[
@@ -298,7 +276,8 @@ class MarketBasketEngine:
         max_lift = 0.0
 
         if not rules_df.empty:
-            for _, row in rules_df.head(50).iterrows():
+            shown = rules_df if max_rules is None else rules_df.head(max_rules)
+            for _, row in shown.iterrows():
                 antecedents = list(row["antecedents"])
                 consequents = list(row["consequents"])
                 supp = float(row["support"])
@@ -352,22 +331,32 @@ class MarketBasketEngine:
                 "threshold_adjusted": threshold_adjusted,
                 "min_lift": min_lift,
                 "frequent_itemsets_found": len(frequent_itemsets),
-                "association_rules_discovered": len(rules_list),
-                "max_lift_achieved": round(max_lift, 2),
+                "association_rules_discovered": int(len(rules_df)),
+                "rules_returned": len(rules_list),
+                "max_lift_achieved": round(float(rules_df["lift"].max()), 2) if not rules_df.empty else 0.0,
             },
             "rules": rules_list,
             "top_bundles": bundles,
         }
 
-    def get_product_recommendations(self, product_query: str, top_n: int = 5) -> Dict[str, Any]:
-        """Returns companion product recommendations for a specific product item."""
-        mining_res = self.mine_rules(min_support=0.01, min_confidence=0.20, min_lift=1.0)
+    def get_product_recommendations(
+        self,
+        product_query: str,
+        top_n: int = 5,
+        min_support: float = 0.02,
+        min_confidence: float = 0.30,
+        min_lift: float = 1.0,
+    ) -> Dict[str, Any]:
+        """Returns companion products from every rule that meets the caller's thresholds."""
+        thresholds = {"min_support": min_support, "min_confidence": min_confidence, "min_lift": min_lift}
+        mining_res = self.mine_rules(max_rules=None, **thresholds)
         if not mining_res.get("is_supported") or not mining_res.get("rules"):
             return {
                 "product_query": product_query,
+                "thresholds": thresholds,
                 "recommendations_found": 0,
                 "recommendations": [],
-                "message": "No association rules available for this dataset.",
+                "message": mining_res.get("reason") or "No association rules meet these thresholds for this dataset.",
             }
 
         q = product_query.strip().lower()
@@ -394,8 +383,13 @@ class MarketBasketEngine:
 
         results = sorted(list(deduped.values()), key=lambda x: x["lift"], reverse=True)[:top_n]
 
-        return {
+        out = {
             "product_query": product_query,
+            "thresholds": thresholds,
+            "rules_searched": len(mining_res["rules"]),
             "recommendations_found": len(results),
             "recommendations": results,
         }
+        if not results:
+            out["message"] = f"No rule meeting these thresholds has '{product_query}' as a trigger product."
+        return out

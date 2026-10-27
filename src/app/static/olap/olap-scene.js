@@ -89,6 +89,13 @@
       this.camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 500);
       this.camera.position.set(14, 11, 17);
       this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+      // Left-drag rotates, right-drag pans, middle-drag and pinch dolly. The mouse wheel is handled by
+      // _wheel: the vendored wheel zooms a fixed step per event, so trackpads jump. min/maxDistance
+      // (set per scene in fitView) bound every zoom path so the camera never enters or loses the cube.
+      this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      this.controls.minDistance = 1;
+      this.controls.maxDistance = 200;
+      this.renderer.domElement.style.touchAction = 'none'; // touch/pen drags must not scroll the page
       this.controls.enableDamping = true;
       this.controls.dampingFactor = 0.09;
       this.controls.screenSpacePanning = true;
@@ -129,6 +136,8 @@
       this._on(this.renderer.domElement, 'pointerup', e => this._pointerUp(e));
       this._on(this.renderer.domElement, 'pointermove', e => this._pointerMove(e));
       this._on(this.renderer.domElement, 'pointerleave', () => this._setHover(null, null));
+      // Capture on the host so this runs before (and stops) the vendored wheel listener on the canvas.
+      this._on(this.host, 'wheel', e => this._wheel(e), { passive: false, capture: true });
       this._on(document, 'visibilitychange', () => { if (!document.hidden) this.wake(); });
       this._on(this.renderer.domElement, 'webglcontextlost', e => {
         e.preventDefault();
@@ -411,6 +420,11 @@
       const dist = (r / Math.sin(Math.min(vfov, hfov) / 2)) * 0.92;
       this.controls.target.set(b.center[0], b.center[1], b.center[2]);
       this.camera.position.set(b.center[0] + dir.x * dist, b.center[1] + dir.y * dist, b.center[2] + dir.z * dist);
+      // Zoom range: in to just outside the cube's corners (so the camera never enters it while orbiting
+      // the centre), out to 2.5x the fitted distance (always inside the far plane). After a pan the
+      // pivot moves with the target, so the user can still get close to any cell.
+      this.controls.minDistance = 0.5 * Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) + 1;
+      this.controls.maxDistance = dist * 2.5;
       this.camera.near = 0.1;
       this.camera.far = dist * 6 + 50;
       this.camera.updateProjectionMatrix();
@@ -500,6 +514,23 @@
     _pointerMove(e) {
       if (this.anim || (e.buttons & 1)) return;
       this.pointer = { x: e.offsetX, y: e.offsetY, clientX: e.clientX, clientY: e.clientY };
+      this.wake();
+    }
+
+    _wheel(e) {
+      e.preventDefault(); // the wheel zooms the cube, never scrolls the page
+      e.stopPropagation();
+      if (!this.ok) return;
+      // Proportional to the scroll amount: ~10% per mouse notch, smooth on trackpads.
+      const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      const scale = Math.exp(Math.max(-100, Math.min(100, px)) * 0.001);
+      const c = this.controls;
+      const offset = this.camera.position.clone().sub(c.target);
+      offset.setLength(Math.min(c.maxDistance, Math.max(c.minDistance, offset.length() * scale)));
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.userMoved = true;
+      this.controls.update();
+      this.dirty = true;
       this.wake();
     }
 

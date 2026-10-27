@@ -61,10 +61,12 @@
     return (neg ? '-' : '') + grouped + (fp !== undefined ? '.' + fp : '');
   }
 
-  function formatMoney(value) {
+  /** No currency is stored per dataset, so the symbol is optional (neutral number by default). */
+  function formatMoney(value, symbol) {
     const r = roundDecimal(value, 2);
     if (r === null) return '—';
-    return r[0] === '-' ? '-£' + groupThousands(r.slice(1)) : '£' + groupThousands(r);
+    const sym = symbol || '';
+    return r[0] === '-' ? '-' + sym + groupThousands(r.slice(1)) : sym + groupThousands(r);
   }
 
   function formatQuantity(value) {
@@ -79,9 +81,9 @@
     return groupThousands(String(value));
   }
 
-  function formatMeasure(measure, measures) {
+  function formatMeasure(measure, measures, symbol) {
     if (!measures) return '—';
-    if (measure === 'revenue') return formatMoney(measures.revenue);
+    if (measure === 'revenue') return formatMoney(measures.revenue, symbol);
     if (measure === 'quantity') return formatQuantity(measures.quantity);
     return formatCount(measures.invoices);
   }
