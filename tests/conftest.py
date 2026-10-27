@@ -205,6 +205,40 @@ def retail_dataset():
     return dataset_id
 
 
+def _olap_dataset(rows, filename, **csv_options):
+    from tests.olap_fixtures import to_csv
+
+    c = TestClient(app)
+    dataset_id, job, _ = upload_and_ingest(c, to_csv(rows, **csv_options), filename)
+    assert job["status"] == "succeeded", job
+    return dataset_id, rows
+
+
+@pytest.fixture(scope="session")
+def olap_alpha():
+    """(dataset_id, rows): the main OLAP fixture (see tests/olap_fixtures.py)."""
+    from tests.olap_fixtures import alpha_rows
+    return _olap_dataset(alpha_rows(), "olap_alpha.csv")
+
+
+@pytest.fixture(scope="session")
+def olap_beta():
+    from tests.olap_fixtures import beta_rows
+    return _olap_dataset(beta_rows(), "olap_beta.csv")
+
+
+@pytest.fixture(scope="session")
+def olap_nogeo():
+    from tests.olap_fixtures import nogeo_rows
+    return _olap_dataset(nogeo_rows(), "olap_nogeo.csv", geo=False, customer=False)
+
+
+@pytest.fixture(scope="session")
+def olap_wide():
+    from tests.olap_fixtures import wide_rows
+    return _olap_dataset(wide_rows(), "olap_wide.csv")
+
+
 @pytest.fixture(scope="session")
 def benchmark_dataset():
     """The bundled 779k-row Online Retail II CSV, loaded through the normal pipeline (cleaning off)."""

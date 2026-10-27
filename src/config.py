@@ -94,6 +94,17 @@ class Settings(BaseModel):
     REVENUE_TOLERANCE: float = _env_float("REVENUE_TOLERANCE", 0.01)
     ANALYTICS_CACHE_ENTRIES: int = max(0, _env_int("ANALYTICS_CACHE_ENTRIES", 2))
 
+    # ── OLAP cube ───────────────────────────────────────────────────────────
+    # Visible members per axis (the rest are aggregated into "Other") and the
+    # largest base grid (members incl. Other, multiplied over the three axes).
+    OLAP_MAX_TOP_N: int = min(60, max(1, _env_int("OLAP_MAX_TOP_N", 25)))
+    OLAP_MAX_CELLS: int = max(1, _env_int("OLAP_MAX_CELLS", 20000))
+    # Executed SQL is returned with every cube response for inspection. When false,
+    # only a fingerprint, purpose, timing and row count of each statement is returned.
+    OLAP_EXPOSE_SQL: bool = _env_bool("OLAP_EXPOSE_SQL", True)
+    # Cached SQL results (rows across all cached statements; warehouses are immutable).
+    OLAP_CACHE_ROWS: int = max(0, _env_int("OLAP_CACHE_ROWS", 400000))
+
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

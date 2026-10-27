@@ -16,7 +16,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import ClientDisconnect
@@ -86,6 +89,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
+# Large JSON responses (OLAP cells, audits) compress well; small ones are sent as-is.
+app.add_middleware(GZipMiddleware, minimum_size=4096)
 
 
 # ─── Error handling (no stack traces, paths or SQL in responses) ─────────────
@@ -93,6 +98,16 @@ app.add_middleware(
 @app.exception_handler(IngestionError)
 async def ingestion_error_handler(_request: Request, exc: IngestionError):
     return JSONResponse(status_code=exc.status_code, content=exc.to_payload())
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_request: Request, exc: RequestValidationError):
+    """FastAPI's 422 body (``detail`` = list of field errors) plus the common machine-readable ``code``."""
+    errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
+    for err in errors:
+        err.pop("input", None)  # never echo request payloads back
+        err.pop("url", None)
+    return JSONResponse(status_code=422, content={"detail": errors, "code": "validation_error"})
 
 
 def _is_client_disconnect(exc: BaseException) -> bool:

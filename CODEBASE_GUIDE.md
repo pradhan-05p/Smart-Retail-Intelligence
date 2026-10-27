@@ -77,8 +77,8 @@ Smart Retail Intelligence is an enterprise-grade retail analytics and data wareh
      +----------------+----------------+                        |
                       |                                         |
                       v                                         v
-              MarketBasketEngine                           OLAPEngine
-                      |                              (In-Memory + Star SQL)
+              MarketBasketEngine                      src/olap (OLAP cube)
+                      |                             (DuckDB CUBE/ROLLUP SQL)
                       +--------------------+--------------------+
                                            |
                                            v
@@ -154,7 +154,7 @@ The application entry point is [`src/app/main.py`](src/app/main.py). It:
 │   │   ├── schema_detector.py         Canonical retail column matching
 │   │   └── suitability_evaluator.py   8-point DMDW task feasibility evaluator
 │   └── warehouse/                     Data warehousing & multidimensional OLAP
-│       ├── olap_engine.py             Hybrid in-memory/SQL multidimensional OLAP engine
+│       (OLAP moved to src/olap/ in Stage 3: hierarchy, state, operations, sql, engine)
 │       ├── session_preprocessor.py    Web/app session validation, dedup & encoding
 │       ├── star_schema_etl.py         Idempotent chunked ETL loader for Supabase
 │       └── supabase_client.py         Supabase client factory & connection pooling
@@ -166,7 +166,8 @@ The application entry point is [`src/app/main.py`](src/app/main.py). It:
 │   ├── test_phase4_ml.py              Phase 4: RFM clustering & repeat purchase ML
 │   ├── test_phase5_apriori.py         Phase 5: Market basket mining & recommendations
 │   ├── test_phase6_warehouse.py       Phase 6/7: Star schema DDL, ETL loader, Supabase
-│   ├── test_phase9_10_olap.py         Phase 9/10: OLAP engine, 3D cube & defect checks
+│   ├── test_olap_*.py                 Stage 3 cube: state, engine/API, stress, frontend contract
+│   ├── test_benchmark_defects.py      Stage 1 defect checks on the benchmark (EDA/RFM/ML/basket)
 │   └── test_universal_pipeline.py     Universal ingestion across arbitrary tabular files
 ├── package.json                       Frontend asset specifications (Three.js)
 ├── requirements.txt                   Python dependencies
@@ -347,22 +348,27 @@ The data warehouse follows a dimensional star schema:
 - **Chunked Processing:** Streams fact table inserts in configurable batch sizes (default 5,000 rows) to prevent network timeouts.
 - **Surrogate Key Resolution:** Maps natural invoice and SKU codes to dimensional surrogate integer keys.
 
-### 7.3 Hybrid OLAP Engine ([`src/warehouse/olap_engine.py`](src/warehouse/olap_engine.py))
+### 7.3 OLAP engine (`src/olap/`, Stage 3)
 
-Provides multidimensional online analytical processing across 5 business hierarchies:
-1. **Time:** Year $\rightarrow$ Quarter $\rightarrow$ Month $\rightarrow$ Day.
-2. **Geography:** Region $\rightarrow$ Country.
-3. **Customer:** Segment $\rightarrow$ Customer Type $\rightarrow$ Customer ID.
-4. **Product:** Category $\rightarrow$ Product / SKU.
-5. **Sales Channel:** Channel $\rightarrow$ Transaction Type.
+The cube engine and its API are documented in [`docs/OLAP_API.md`](docs/OLAP_API.md).
 
-Supported Multidimensional Operations:
-- **Roll-Up:** Aggregates measures to higher conceptual levels (e.g., month $\rightarrow$ year).
-- **Drill-Down:** Disaggregates measures to lower conceptual levels (e.g., year $\rightarrow$ quarter $\rightarrow$ month).
-- **Slice:** Fixes one dimension to a single coordinate (e.g., `country = 'United Kingdom'`).
-- **Dice:** Filters two or more dimensions simultaneously across sub-ranges.
-- **Pivot:** Genuine analytical two-dimensional cross-tabulation matrix (`Category` $\times$ `Region` with subtotal rows and columns) computed via Pandas cross-tabulation or SQL group aggregation.
-- **3D Cube Coordinates:** Projects aggregated cells into $(X, Y, Z)$ normalized 3D space with bounding metrics and clamped emissive intensity ($[0.0, 1.0]$) for WebGL rendering.
+**Modules**
+- `state.py`: one canonical, validated `OlapState`.
+- `operations.py`: pure transitions for roll-up, drill-down (whole axis or member, mixed levels), slice, dice, pivot, CUBE, focus and settings.
+- `sql.py`: parameterised statements: ranking with `QUALIFY`, `GROUP BY CUBE` over member buckets with `GROUPING()` flags, a conditional-aggregation pivot, `ROLLUP` and filtered totals.
+- `engine.py`: execution on the dataset's read-only DuckDB warehouse, the view contract and the exact-decimal integrity checks.
+
+**Hierarchies**
+- Time: All → Year → Quarter → Month → Day.
+- Geography: All → Country.
+- Product: All → stock code.
+- Customer is a filter only.
+
+**Browser modules** (`src/app/static/olap/`)
+- `olap-core.js`: roles, layout, transitions and picking (pure; tested with Node).
+- `olap-store.js`: state, history and stale-response protection.
+- `olap-scene.js`: instanced Three.js rendering.
+- `olap-ui.js`: controls and panels.
 
 ---
 
@@ -426,8 +432,10 @@ All routes are mounted under the `/api` prefix.
 | `GET` | `/api/warehouse/dimensions/summary` | Returns record counts for all star schema dimensions |
 
 ### Multidimensional OLAP & 3D Cube
-| Method | Path | Description |
-|---|---|---|
+
+See [`docs/OLAP_API.md`](docs/OLAP_API.md): `GET /api/olap/meta`, `POST /api/olap/query`, `POST /api/olap/operate`, `GET /api/olap/customers`, `GET /api/olap/kpis`.
+
+---|---|---|
 | `GET` | `/api/olap/config` | Retrieves available dimensions, hierarchies, and metrics |
 | `POST` | `/api/olap/query` | Executes slice, dice, rollup, or drilldown queries |
 | `POST` | `/api/olap/cube/3d-data` | Generates 3D cell coordinates and metrics for WebGL |
@@ -485,8 +493,8 @@ The repository contains 8 automated test suites covering all phases with 100% pa
 # Run the entire test suite
 pytest tests/ -v
 
-# Run targeted Phase 2 and Phase 9/10 tests
-pytest tests/test_phase2_preprocessing.py tests/test_phase9_10_olap.py -v
+# Run the Phase 2 preprocessing tests and the Stage 3 OLAP engine tests
+pytest tests/test_phase2_preprocessing.py tests/test_olap_engine.py -v
 ```
 
 ### Test Suite Coverage
@@ -499,7 +507,8 @@ pytest tests/test_phase2_preprocessing.py tests/test_phase9_10_olap.py -v
 | [`tests/test_phase4_ml.py`](tests/test_phase4_ml.py) | Phase 4 | RFM clustering, silhouette evaluation, 30-day repeat purchase ML evaluation. |
 | [`tests/test_phase5_apriori.py`](tests/test_phase5_apriori.py) | Phase 5 | Apriori itemset mining, rule generation, recommendation queries, threshold integrity. |
 | [`tests/test_phase6_warehouse.py`](tests/test_phase6_warehouse.py) | Phases 6 & 7 | Star schema DDL verification, ETL loader idempotency, surrogate keys, Supabase health. |
-| [`tests/test_phase9_10_olap.py`](tests/test_phase9_10_olap.py) | Phases 9 & 10 | OLAP roll-up, drill-down, slice, dice, 3D cube coordinates, and 5 report defect checks. |
+| `tests/test_olap_state.py`, `test_olap_engine.py`, `test_olap_stress.py`, `test_olap_frontend.py` | Stage 3 | Cube transitions, SQL/API results against a Decimal oracle, randomised operation sequences, browser-core contract. |
+| [`tests/test_benchmark_defects.py`](tests/test_benchmark_defects.py) | Stage 1 | The 5 report defect checks on the benchmark. |
 | [`tests/test_universal_pipeline.py`](tests/test_universal_pipeline.py) | Universal | Dynamic ingestion of retail, non-retail, corrupt, empty, and arbitrary tabular formats. |
 
 ---

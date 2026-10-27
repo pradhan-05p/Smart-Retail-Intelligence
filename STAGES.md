@@ -188,6 +188,11 @@ Design and implement a relational Kimball star schema centered on sales line ite
 
 ### STAGE 3: Multi-Dimensional OLAP Engine & ANSI SQL Compiler
 
+> **Implementation note (Stage 3 rebuild):** the modules named below (`src/warehouse/duckdb_engine.py`, `olap_engine.py`, `olap_sql_engine.py`) were replaced.
+> - The cube now lives in `src/olap/` (state, operations, SQL, engine) and `src/app/static/olap/`.
+> - The API contract is in `docs/OLAP_API.md`; root causes, design and measured results are in `STAGE3_OLAP_REPORT.md`.
+> - The task list below is kept as the original plan.
+
 #### Objective
 Develop a high-performance, multidimensional OLAP engine capable of compiling analytical state requests into ANSI SQL queries with `ROLLUP`, `CUBE`, and `GROUPING SETS`, executing sub-second aggregations, computing 2D cross-tabulation matrices, and mathematically validating the financial grand total invariant.
 

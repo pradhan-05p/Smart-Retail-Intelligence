@@ -50,11 +50,12 @@ def test_two_sequential_uploads_stay_isolated():
     assert ov_a["data"]["total_revenue"] == float(Decimal(audit_a["manifest"]["profiles"]["warehouse"]["total_revenue"]))
     assert ov_b["data"]["total_revenue"] == float(Decimal(audit_b["manifest"]["profiles"]["warehouse"]["total_revenue"]))
     assert ov_a["data"]["total_revenue"] != ov_b["data"]["total_revenue"]
-    geo_a = client.get("/api/olap/filters", params={"dataset_id": id_a}).json()["countries"]
-    geo_b = client.get("/api/olap/filters", params={"dataset_id": id_b}).json()["countries"]
-    assert geo_a == ["United Kingdom"] and geo_b == ["France"]
-    q_a = client.post("/api/olap/query", json={"state": {"dataset_id": id_a}}).json()
-    assert q_a["meta"]["dataset_id"] == id_a
+    def cube_countries(dataset_id):
+        res = client.post("/api/olap/query", json={"state": {"dataset_id": dataset_id}}).json()
+        assert res["result"]["dataset"]["dataset_id"] == dataset_id
+        return [m["label"] for m in res["result"]["axes"]["geo"]["members"] if m["kind"] == "member"]
+
+    assert cube_countries(id_a) == ["United Kingdom"] and cube_countries(id_b) == ["France"]
 
     svc = get_ingestion_service()
     assert svc.resolve_ready(id_a).path != svc.resolve_ready(id_b).path
@@ -67,7 +68,8 @@ def test_two_sequential_uploads_stay_isolated():
 
 
 def test_requests_without_an_explicit_dataset_are_refused():
-    for path in ("/api/analytics/eda/overview", "/api/analytics/rfm/segments", "/api/olap/filters", "/api/olap/kpis"):
+    for path in ("/api/analytics/eda/overview", "/api/analytics/rfm/segments", "/api/olap/meta", "/api/olap/kpis",
+                 "/api/olap/customers"):
         res = client.get(path)
         assert res.status_code == 400, path
         assert res.json()["code"] == "dataset_not_selected"
@@ -212,15 +214,21 @@ def test_dataset_limit_is_enforced(monkeypatch):
     assert client.get("/api/datasets").json()["total"] == current
 
 
-def test_olap_filter_values_are_bound_parameters(retail_dataset):
+def test_olap_member_values_are_bound_parameters(retail_dataset):
     kpis_before = client.get("/api/olap/kpis", params={"dataset_id": retail_dataset}).json()
-    evil = ["France' OR '1'='1", "x'); DROP TABLE fact_sales; --"]
-    res = client.post("/api/olap/query", json={"state": {"dataset_id": retail_dataset, "filters": {"geo": evil}}})
-    assert res.status_code == 200
-    assert res.json()["cells"] == []
+    for evil in ("France' OR '1'='1", "x'); DROP TABLE fact_sales; --"):
+        slice_state = {"dataset_id": retail_dataset,
+                       "selection": {"kind": "slice", "axis": "geo", "member": {"level": "country", "key": evil}}}
+        res = client.post("/api/olap/query", json={"state": slice_state})
+        assert res.status_code == 422 and res.json()["code"] == "unknown_member", res.text
+        res = client.post("/api/olap/query", json={"state": {"dataset_id": retail_dataset, "customers": [evil]}})
+        assert res.status_code == 422 and res.json()["code"] == "unknown_member"
+        assert "SELECT" not in res.text and evil not in res.json().get("hint", "")
     assert client.get("/api/olap/kpis", params={"dataset_id": retail_dataset}).json() == kpis_before
-    res = client.post("/api/olap/query", json={"state": {"dataset_id": retail_dataset, "topN": 100000}})
-    assert res.status_code == 422
+    res = client.post("/api/olap/query", json={"state": {"dataset_id": retail_dataset, "top_n": {"time": 100000}}})
+    assert res.status_code == 422 and res.json()["code"] == "validation_error"
+    res = client.post("/api/olap/query", json={"state": {"dataset_id": retail_dataset, "filters": {"geo": ["x"]}}})
+    assert res.status_code == 422  # unknown fields are rejected, not ignored
 
 
 def test_error_responses_do_not_leak_internals():

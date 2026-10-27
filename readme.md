@@ -25,7 +25,12 @@ Users upload their own CSV. The file goes through one ingestion pipeline: stream
 - **Transparent data quality**: every source record ends in exactly one outcome (rejected / excluded by cleaning / loaded). Rejection counts are mutually exclusive; quality warnings overlap and are never summed. Cleaning is optional, ordered and versioned; the raw upload is never modified.
 - **Dataset isolation**: generated dataset IDs, a transactional SQLite registry, one directory and one DuckDB file per dataset version, safe delete, crash recovery and atomic publication (a failed or cancelled load never replaces the published version).
 - **Star-schema warehouse**: `fact_sales` at transaction-line grain with `dim_date` (continuous calendar), `dim_product`, `dim_customer` and `dim_geography`, enforced keys and constraints, exact decimal revenue and 12 verification checks before publication.
-- **Analytics on the selected dataset**: EDA, RFM K-Means segmentation, repeat-purchase classification (Logistic Regression and Random Forest), Apriori market basket analysis (`mlxtend`) and an interactive WebGL 3D OLAP cube (Three.js r128) with roll-up, drill-down, slice, dice and pivot.
+- **Analytics on the selected dataset**: EDA, RFM K-Means segmentation, repeat-purchase classification (Logistic Regression and Random Forest) and Apriori market basket analysis (`mlxtend`).
+- **3D OLAP cube** (Stage 3): roll-up, drill-down (whole axis or one member, with mixed levels), slice, dice, pivot and CUBE totals.
+  - Every operation is a pure transition of one validated state.
+  - Results come from DuckDB `GROUP BY CUBE` / `ROLLUP` / `GROUPING SETS` and conditional-aggregation SQL, with `GROUPING()` flags.
+  - Exact-decimal integrity checks run on every view.
+  - Rendering uses Three.js r128 (vendored) with instanced cubes, so draw calls stay constant. Transitions are animated and always end on exact positions.
 - **Self-contained dashboard**: served by FastAPI, no Node.js build step.
 
 ---
@@ -48,7 +53,7 @@ Users upload their own CSV. The file goes through one ingestion pipeline: stream
         │   data/datasets/<ds_id>/warehouse/v<N>.duckdb    published star schema of version N
         │
         ├─ Analytics (EDA, RFM, ML, basket) ← v_sales_flat of the selected dataset (small LRU cache)
-        ├─ OLAP (DuckDB SQL, bound parameters) ← star schema of the selected dataset
+        ├─ OLAP (src/olap: state → pure operations → CUBE/ROLLUP/GROUPING SETS SQL) ← star schema of the selected dataset
         └─ Optional cloud export to Supabase (disabled by default, unverified)
 ```
 
@@ -58,7 +63,7 @@ Users upload their own CSV. The file goes through one ingestion pipeline: stream
 | Ingestion & processing | Python 3.10+, `csv` streaming reader, DuckDB SQL, pandas |
 | Data mining & ML | scikit-learn, mlxtend (Apriori), SciPy |
 | Backend & API | FastAPI, Uvicorn, Pydantic v2 |
-| Frontend | HTML5, CSS3, JavaScript (ES2020), Three.js r128 |
+| Frontend | HTML5, CSS3, JavaScript (ES2020), Three.js r128 (vendored in `src/app/static/vendor/three-r128`, MIT) |
 
 ---
 
@@ -152,9 +157,19 @@ All responses are JSON. Errors use `{"detail": str, "code": str, "hint"?: str}` 
 | GET | `/api/jobs/{job_id}` | Job status and progress |
 | POST | `/api/jobs/{job_id}/cancel` | Cancel a queued or running job |
 
-**Changed**: every analytics, OLAP and export endpoint requires `dataset_id` (query parameter, request body field, or `state.dataset_id` for `/api/olap/query` and `/api/olap/operate`). Missing → `400 dataset_not_selected`; malformed → `400 invalid_dataset_id`; unknown → `404 dataset_not_found`; not loaded yet → `409 dataset_not_ready`. Request bodies reject unknown fields; `topN` is capped at 50.
+**Changed**: every analytics, OLAP and export endpoint requires `dataset_id` (query parameter, request body field, or `state.dataset_id` for `/api/olap/query` and `/api/olap/operate`). Missing → `400 dataset_not_selected`; malformed → `400 invalid_dataset_id`; unknown → `404 dataset_not_found`; not loaded yet → `409 dataset_not_ready`. Request bodies reject unknown fields; the cube's `top_n` is capped per axis at `OLAP_MAX_TOP_N` (25).
 
-**Removed**: `/api/datasets/available` and the path-based `POST /api/datasets/profile` (they listed and read arbitrary server paths), `/api/datasets/universal-upload`, the `/api/preprocessing/*` router, `/api/olap/upload-csv`, `/api/data/upload-csv`, `/api/olap/datasets*` and the server-side "active dataset". The stateless profiling endpoints (`/api/datasets/profile/upload`, `/inspect`, `/feasibility`, `/profile/latest`) remain.
+**Removed**: `/api/datasets/available` and the path-based `POST /api/datasets/profile` (they listed and read arbitrary server paths), `/api/datasets/universal-upload`, the `/api/preprocessing/*` router, `/api/olap/upload-csv`, `/api/data/upload-csv`, `/api/olap/datasets*` and the server-side "active dataset". The stateless profiling endpoints (`/api/datasets/profile/upload`, `/inspect`, `/feasibility`, `/profile/latest`) remain. Stage 3 removed `/api/olap/filters` and the legacy pandas endpoints `/api/olap/cube-config`, `/3d-cube` and `/analytics` (and their unprefixed aliases).
+
+**OLAP cube** (contract in [`docs/OLAP_API.md`](docs/OLAP_API.md)):
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| GET | `/api/olap/meta?dataset_id=` | Capabilities of the dataset (which dimensions exist and why not), limits, data-driven initial state |
+| POST | `/api/olap/query` | Evaluate `{state}`: axes, cells with stable IDs, totals, 2D table, selection totals, integrity checks, executed SQL |
+| POST | `/api/olap/operate` | Apply `{state, operation}`; returns the new state, its result (omitted if unchanged) and a roll-up/drill-down reconciliation |
+| GET | `/api/olap/customers?dataset_id=&q=` | Customer search for the cube's customer filter |
+| GET | `/api/olap/kpis?dataset_id=` | Grand totals straight from `fact_sales` |
 
 **Common error codes** (the `code` field; classes in `src/ingestion/errors.py`): `dataset_not_selected`, `invalid_dataset_id` (400) · `dataset_not_found`, `job_not_found` (404) · `dataset_not_ready`, `conflict`, `dataset_limit_reached` (409) · `upload_too_large` (413) · upload problems such as `unsupported_file_type`, `empty_file`, `no_data_rows`, `binary_file`, `unsupported_encoding`, `malformed_csv`, `header_mismatch`, `upload_interrupted` (422) · mapping problems such as `invalid_mapping`, `missing_required_roles`, `date_format_required` (422).
 
@@ -198,6 +213,48 @@ Figures from earlier stages that were **not re-measured in Stage 2**: the raw fi
 
 ---
 
+## 🧊 OLAP cube
+
+The **3D OLAP Cube** tab shows "Upload a CSV to build the cube." until a loaded dataset is selected. After that it reads only that dataset.
+
+**Axes and measures**
+- X / Y / Z are Time (All → Year → Quarter → Month → Day), Geography (All → Country) and Product (All → stock code). Customer is a filter, not an axis.
+- Members are discovered from the data. Each axis shows the top N by the selected measure; the rest are aggregated in SQL into a labelled **Other** member.
+- The time axis starts at the coarsest level that has at least two members.
+- Measures: revenue `SUM(total_revenue)`, quantity `SUM(quantity)`, invoices `COUNT(DISTINCT invoice_no)` at each cell's grain.
+
+**Operations**
+
+| Operation | What happens |
+| :--- | :--- |
+| Roll-up | The axis moves one level up. Parents are re-aggregated in SQL. A reconciliation table shows each parent next to the SQL sum of its children; distinct invoices are flagged as non-additive. |
+| Drill-down | The whole axis moves one level down, or one member is replaced by its real children while the others keep their level. A breadcrumb and an **Up** button follow. |
+| Slice | One member's layer is pulled out of the cube and framed; the rest stays as dimmed or hidden context. The KPIs and the 2D table switch to the filtered SQL result. |
+| Dice | Member sets on two or more axes. Members keep their positions, and each contiguous block gets its own wireframe. |
+| Pivot | Swap two axes or rotate all three. The animation is a rigid rotation; cells, totals and IDs are unchanged and the 2D table follows. |
+| CUBE | Subtotal and grand-total slabs sit on the far walls. Clicking a total focuses the cells it adds up. |
+
+Every view runs integrity checks with exact decimals:
+- base table = ROLLUP = grouping sets `()` = displayed cells;
+- every subtotal = the sum of its cells;
+- 2D table = grouping sets;
+- for slice or dice: filtered SQL = cube = selected cells.
+
+A success badge appears only when all of them pass. The SQL that produced the view is listed with timings and bound parameters.
+
+**Visual roles**
+- One function, `cellRole()` in `src/app/static/olap/olap-core.js`, decides each cell's role:
+  - **LIT**: active data.
+  - **CONTEXT**: dim and not interactive.
+  - **HIDDEN**: not drawn and not pickable.
+  - **GHOST**: outline of a combination without sales. In sparse views with more than 2,500 such combinations they are counted, not outlined.
+  - **TOTAL**: a CUBE slab.
+- An observed combination that nets to zero is LIT, not a ghost.
+
+The API contract is in [`docs/OLAP_API.md`](docs/OLAP_API.md).
+
+---
+
 ## 🛠️ Installation & Setup
 
 ### 1. Prerequisites
@@ -233,6 +290,10 @@ Copy `.env.example` to `.env`. All settings have defaults; the main ones:
 | `REVENUE_TOLERANCE` | 0.01 | Supplied-revenue reconciliation tolerance |
 | `ANALYTICS_CACHE_ENTRIES` | 2 | Dataset frames cached for the analytics engines |
 | `ENABLE_CLOUD_EXPORT` | false | Enables the Supabase export endpoints |
+| `OLAP_MAX_TOP_N` | 25 | Visible members per cube axis (the rest are aggregated into "Other") |
+| `OLAP_MAX_CELLS` | 20000 | Largest visible base grid (members incl. Other, multiplied over the axes) |
+| `OLAP_EXPOSE_SQL` | true | Return executed SQL with each cube response; when false only purpose, fingerprint, timing and rows |
+| `OLAP_CACHE_ROWS` | 400000 | Rows kept in the OLAP statement cache (warehouse versions are immutable) |
 
 `data/datasets/` and `data/registry.sqlite3*` are git-ignored; they hold user data.
 
@@ -243,7 +304,7 @@ uvicorn src.app.main:app --host 127.0.0.1 --port 8000
 Open http://127.0.0.1:8000/ (dashboard) or http://127.0.0.1:8000/docs (OpenAPI). The dashboard starts with no dataset selected: upload a CSV, or use **Load the bundled Online Retail II sample** (about 40 s for 779k rows on the test machine).
 
 ### Security
-The API has **no authentication** and is meant for local, single-user use: keep it bound to `127.0.0.1`, or put it behind an authenticating reverse proxy. Implemented safeguards: generated IDs validated by pattern, paths resolved inside the dataset directory, bound SQL parameters with allowlisted identifiers, request and upload size limits, no server paths or stack traces in responses, and HTML escaping of all file-provided values in the dashboard. Three.js is loaded from public CDNs without Subresource Integrity, and no Content-Security-Policy is set.
+The API has **no authentication** and is meant for local, single-user use: keep it bound to `127.0.0.1`, or put it behind an authenticating reverse proxy. Implemented safeguards: generated IDs validated by pattern, paths resolved inside the dataset directory, bound SQL parameters with allowlisted identifiers, request and upload size limits, no server paths or stack traces in responses, and HTML escaping of all file-provided values in the dashboard. Three.js r128 is served from the repository (`src/app/static/vendor/three-r128`), so the cube needs no CDN; the stylesheet still imports the Inter font from Google Fonts, and no Content-Security-Policy is set.
 
 ### Optional cloud export
 The DuckDB warehouse is the source of truth. The older Supabase star-schema export (`/api/warehouse/*`) has not been verified against a live project, so `POST /api/warehouse/migrate` and `POST /api/warehouse/etl/run` return `503` unless `ENABLE_CLOUD_EXPORT=true` and Supabase credentials are configured. `GET /api/warehouse/etl/preview?dataset_id=` is read-only and always available.
@@ -253,14 +314,30 @@ The DuckDB warehouse is the source of truth. The older Supabase star-schema expo
 ## 🧪 Testing
 
 ```bash
-python -m pytest -q                       # full suite (about 2.5 minutes)
-python -m pytest -q tests/test_ingestion_csv.py tests/test_ingestion_quality.py
+python -m pytest -q                       # full suite (about 3 minutes; includes the Node tests if Node.js is installed)
+python -m pytest -q tests/test_olap_state.py tests/test_olap_engine.py tests/test_olap_stress.py
+node --test tests/js/olap_core.test.cjs tests/js/olap_store.test.cjs   # cube frontend unit tests (Node 18+)
 python tests/ui_smoke.py --skip-sample    # optional headless Chrome/Edge check of the dashboard
+python tests/ui_cube.py                   # optional headless Chrome/Edge check of the 3D cube (60-step stress run)
 ```
 
-The suite writes only to a temporary directory and needs no credentials. Tests that pin benchmark figures (the DuckDB OLAP invariants, the five Stage 1 defect checks and the benchmark reference test) load the bundled CSV through the normal pipeline via the session fixture `benchmark_dataset`; they, and the profiling tests that read the bundled files directly, are skipped when those files are absent. `tests/test_ingestion_large.py` generates and loads an 800,000-row file and checks the process working set.
+The suite writes only to a temporary directory and needs no credentials. Tests that pin benchmark figures (the five Stage 1 defect checks in `test_benchmark_defects.py` and the ingestion and OLAP benchmark reference tests) load the bundled CSV through the normal pipeline via the session fixture `benchmark_dataset`; they, and the profiling tests that read the bundled files directly, are skipped when those files are absent. `tests/test_ingestion_large.py` generates and loads an 800,000-row file and checks the process working set.
 
-Latest run (Stage 2): **156 passed, 0 failed, 0 skipped** in about 143 s. The UI smoke test (`tests/ui_smoke.py`, not collected by pytest because it needs a local Chrome or Edge) passed all 36 checks, including the bundled sample loaded through the UI.
+**OLAP tests (Stage 3)**
+
+- **What they check:** every expected cube number is computed from the fixture rows with plain `Decimal` arithmetic (`tests/olap_fixtures.py`), never from the engine. The fixtures cover:
+  - zero-prefixed and alphanumeric stock codes, and a product without a description;
+  - sub-penny prices, cancellations and a combination that nets to exactly zero;
+  - rows without a country next to a real country named "Unknown";
+  - sparse members, and an invoice spanning two years;
+  - a dataset with no geography and a wide 40×24 dataset.
+- **Test files:**
+  - `test_olap_state.py`: the pure transitions.
+  - `test_olap_engine.py`: SQL and API level, including response-contract validation.
+  - `test_olap_stress.py`: randomised sequences of 60 + 25 + 20 operations, each checked against the oracle.
+  - `test_olap_frontend.py`: runs the Node tests and feeds real API responses through the browser core.
+
+Test results are in `STAGE3_OLAP_REPORT.md`. The browser tests (`tests/ui_smoke.py`, `tests/ui_cube.py`) need a local Chrome or Edge and are not collected by pytest.
 
 ---
 
@@ -268,10 +345,14 @@ Latest run (Stage 2): **156 passed, 0 failed, 0 skipped** in about 143 s. The UI
 
 - No authentication or multi-user isolation (see Security).
 - CSV only; Excel files must be exported to CSV first. Separate date and time columns are not combined; currency symbols and space thousands separators are not parsed.
-- The legacy pandas OLAP endpoints (`/api/olap/cube-config`, `/3d-cube`, `/analytics`) and some cube semantics are scheduled for the Stage 3 cube rebuild.
+- **OLAP cube:**
+  - Slice, dice and drill targets are chosen among the visible members; raise Top-N to reach others.
+  - The time axis is the only hierarchy with intermediate levels: geography is All → Country and products All → Product.
+  - At the maximum Top-N on all three axes (about 17–19k cells) one update costs about 0.3–0.4 s on the main thread, plus about 0.2–1.2 s on the server (779k-row benchmark).
+  - See `STAGE3_OLAP_REPORT.md`.
 - The Supabase export is unverified and disabled by default.
 
-See `STAGE2_INGESTION_REPORT.md` for the full Stage 2 report.
+See `STAGE2_INGESTION_REPORT.md` and `STAGE3_OLAP_REPORT.md` for the Stage 2 and Stage 3 reports.
 
 ---
 
