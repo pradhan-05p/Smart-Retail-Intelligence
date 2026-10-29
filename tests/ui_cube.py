@@ -146,7 +146,7 @@ async def scenario(cdp: CDP, base: str, checks: Checks, steps: int):
         return ds
 
     # 1. Empty state: nothing fabricated before a dataset is selected.
-    await cdp.navigate(f"{base}/")
+    await cdp.navigate(f"{base}/dashboard")
     await cdp.wait_for("typeof OlapApp !== 'undefined' && document.querySelector('#status-text').textContent !== 'Initializing…'", "init")
     await ui_click(cdp, "#tab-olap")
     await asyncio.sleep(0.3)

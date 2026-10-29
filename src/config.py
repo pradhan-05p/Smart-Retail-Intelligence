@@ -58,7 +58,6 @@ class Settings(BaseModel):
     PROJECT_ROOT: Path = PROJECT_ROOT
     DATA_RAW_DIR: Path = _env_path("DATA_RAW_DIR", "data/raw")
     DATA_PROCESSED_DIR: Path = _env_path("DATA_PROCESSED_DIR", "data/processed")
-    DATA_WAREHOUSE_DIR: Path = _env_path("DATA_WAREHOUSE_DIR", "data/warehouse")
     OUTPUTS_DIR: Path = _env_path("OUTPUTS_DIR", "outputs")
     PROFILING_DIR: Path = _env_path("PROFILING_DIR", "outputs/profiling")
     PREPROCESSING_DIR: Path = _env_path("PREPROCESSING_DIR", "outputs/preprocessing")
@@ -106,11 +105,13 @@ class Settings(BaseModel):
     OLAP_CACHE_ROWS: int = max(0, _env_int("OLAP_CACHE_ROWS", 400000))
 
     # CORS
+    # Comma-separated (or JSON list) in the environment. Mutating requests from any
+    # other browser Origin are rejected (see OriginCheckMiddleware).
     BACKEND_CORS_ORIGINS: List[str] = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
+        o.strip().strip('"\'') for o in os.getenv(
+            "BACKEND_CORS_ORIGINS",
+            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000",
+        ).strip().strip("[]").split(",") if o.strip().strip('"\'')
     ]
 
     # ── Optional cloud export (Supabase / PostgreSQL) ───────────────────────
@@ -126,7 +127,6 @@ class Settings(BaseModel):
 
     # Phase 6: ETL / Star-Schema Warehouse Settings (cloud export)
     ETL_BATCH_SIZE: int = _env_int("ETL_BATCH_SIZE", 500)
-    WAREHOUSE_SCHEMA: str = os.getenv("WAREHOUSE_SCHEMA", "public")
 
 
 settings = Settings()

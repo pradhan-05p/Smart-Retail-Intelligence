@@ -301,7 +301,7 @@ Copy `.env.example` to `.env`. All settings have defaults; the main ones:
 ```bash
 uvicorn src.app.main:app --host 127.0.0.1 --port 8000
 ```
-Open http://127.0.0.1:8000/ (dashboard) or http://127.0.0.1:8000/docs (OpenAPI). The dashboard starts with no dataset selected: upload a CSV, or use **Load the bundled Online Retail II sample** (about 40 s for 779k rows on the test machine).
+Open http://127.0.0.1:8000/ (landing page), http://127.0.0.1:8000/dashboard (workspace) or http://127.0.0.1:8000/docs (OpenAPI). The dashboard starts with no dataset selected: upload a CSV, or use **Load the bundled Online Retail II sample** (about 40 s for 779k rows on the test machine).
 
 ### Security
 The API has **no authentication** and is meant for local, single-user use: keep it bound to `127.0.0.1`, or put it behind an authenticating reverse proxy. Implemented safeguards: generated IDs validated by pattern, paths resolved inside the dataset directory, bound SQL parameters with allowlisted identifiers, request and upload size limits, no server paths or stack traces in responses, and HTML escaping of all file-provided values in the dashboard. Three.js r128 is served from the repository (`src/app/static/vendor/three-r128`), so the cube needs no CDN; the stylesheet still imports the Inter font from Google Fonts, and no Content-Security-Policy is set.

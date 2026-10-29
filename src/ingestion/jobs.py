@@ -24,6 +24,7 @@ class LiveJob:
     job_id: str
     dataset_id: str
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    cancel_reason: str = "Cancelled by the user."
     progress: Dict[str, Any] = field(default_factory=dict)
     connection_holder: Dict[str, Any] = field(default_factory=dict)
     future: Optional[Future] = None
@@ -90,5 +91,6 @@ class JobRunner:
             self._closed = True
             live_jobs = list(self._live.values())
         for live in live_jobs:
+            live.cancel_reason = "Interrupted: the server was stopped or restarted."
             self.cancel(live.job_id)
         self._executor.shutdown(wait=False, cancel_futures=True)

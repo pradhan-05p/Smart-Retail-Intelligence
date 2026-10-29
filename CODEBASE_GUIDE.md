@@ -101,7 +101,7 @@ The application entry point is [`src/app/main.py`](src/app/main.py). It:
    - `analytics_router`: EDA, RFM clustering, predictive ML, and market basket analysis.
    - `warehouse_router`: Supabase star schema ETL, warehouse health, and dimensional queries.
    - `olap_router`: Multidimensional queries, rollup, drilldown, slice, dice, and 3D cube coordinates.
-5. Serves health checks at `/api/health` and the UI at `/` and `/dashboard`.
+5. Serves health checks at `/api/health` and the landing page at `/` and the workspace UI at `/dashboard`.
 
 ---
 
@@ -218,7 +218,8 @@ uvicorn src.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Access:
-- **Interactive Dashboard:** http://127.0.0.1:8000/
+- **Landing page:** http://127.0.0.1:8000/
+- **Interactive Dashboard:** http://127.0.0.1:8000/dashboard
 - **Interactive Swagger Docs:** http://127.0.0.1:8000/docs
 - **ReDoc Documentation:** http://127.0.0.1:8000/redoc
 - **System Health:** http://127.0.0.1:8000/api/health
@@ -382,7 +383,7 @@ All routes are mounted under the `/api` prefix.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/` | Serves static dashboard HTML |
-| `GET` | `/dashboard` | Dashboard alias |
+| `GET` | `/dashboard` | Workspace (deep links: `/dashboard#olap`, `#audit`, …) |
 | `GET` | `/api/health` | Service health, Supabase readiness, and active dataset |
 
 ### Dataset Discovery & Management

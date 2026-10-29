@@ -232,7 +232,7 @@
     } else if (els.empty) {
       els.empty.querySelector('[data-role="title"]').textContent = 'Upload a CSV to build the cube.';
       els.empty.querySelector('[data-role="text"]').textContent =
-        'The cube reads only the dataset selected in the header. No cells, members or totals are shown until a loaded dataset is selected.';
+        'The cube reads only the dataset chosen in the dataset menu. No cells, members or totals are shown until a loaded dataset is selected.';
     }
   }
 

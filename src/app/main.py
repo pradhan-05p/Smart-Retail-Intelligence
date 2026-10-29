@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.requests import ClientDisconnect
 
 from src.config import settings
-from src.app.middleware import BodySizeLimitMiddleware
+from src.app.middleware import BodySizeLimitMiddleware, OriginCheckMiddleware
 from src.app.routers.datasets import router as datasets_router, jobs_router
 from src.app.routers.profiling import router as profiling_router, PROFILE_UPLOAD_LIMIT
 from src.app.routers.analytics import router as analytics_router
@@ -89,6 +89,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
+app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.BACKEND_CORS_ORIGINS)
 # Large JSON responses (OLAP cells, audits) compress well; small ones are sent as-is.
 app.add_middleware(GZipMiddleware, minimum_size=4096)
 
@@ -145,9 +146,9 @@ app.include_router(olap_router, prefix=settings.API_V1_STR)
 
 @app.get("/", tags=["Dashboard"])
 def root():
-    index_file = STATIC_DIR / "index.html"
-    if index_file.exists():
-        return FileResponse(index_file)
+    landing = STATIC_DIR / "landing.html"
+    if landing.exists():
+        return FileResponse(landing)
     return {"project": settings.PROJECT_NAME, "version": APP_VERSION, "status": "running", "docs": "/docs"}
 
 

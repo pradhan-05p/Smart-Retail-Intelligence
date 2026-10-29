@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Retail Intelligence</title>
+  <meta name="description" content="Upload retail transactions and explore them through a per-dataset DuckDB warehouse: EDA, data-quality audit, RFM segments, repeat-purchase ML, market basket rules and a 3D OLAP cube.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
+</head>
+<body class="landing">
+
+  <header class="lp-nav">
+    <a class="brand" href="/">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">Smart Retail</div>
+        <div class="brand-sub">Intelligence Engine</div>
+      </div>
+    </a>
+    <nav class="lp-nav-links" aria-label="Site">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="/docs">API</a>
+      <a class="btn btn-primary" href="/dashboard">Open workspace</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="lp-hero">
+      <div class="lp-hero-copy">
+        <span class="lp-eyebrow">Data mining &amp; warehousing</span>
+        <h1>Turn raw retail transactions into <em>decisions</em>.</h1>
+        <p class="lp-lead">Upload a sales CSV. Each upload gets its own DuckDB star-schema warehouse and an audit trail, then feeds exploratory analysis, customer segments, repeat-purchase models, basket rules and a 3D OLAP cube.</p>
+        <div class="lp-cta">
+          <a class="btn btn-primary btn-lg" href="/dashboard">Open the workspace</a>
+          <a class="btn btn-ghost btn-lg" href="/dashboard#olap">Explore the OLAP cube →</a>
+        </div>
+        <p class="lp-status" id="lp-status" aria-live="polite"></p>
+      </div>
+
+      <div class="lp-hero-art" aria-hidden="true">
+        <svg viewBox="0 0 320 300" class="lp-cube">
+          <defs>
+            <linearGradient id="lpTop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10b981"/></linearGradient>
+            <linearGradient id="lpLeft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#059669"/><stop offset="1" stop-color="#064e3b"/></linearGradient>
+            <linearGradient id="lpRight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6c065"/><stop offset="1" stop-color="#8a6510"/></linearGradient>
+          </defs>
+          <g transform="translate(160 150)">
+            <!-- 3x3x3 cube drawn as an isometric grid -->
+            <polygon points="0,-120 104,-60 0,0 -104,-60" fill="url(#lpTop)" opacity=".95"/>
+            <polygon points="-104,-60 0,0 0,120 -104,60" fill="url(#lpLeft)"/>
+            <polygon points="104,-60 0,0 0,120 104,60" fill="url(#lpRight)" opacity=".92"/>
+            <g stroke="rgba(6,10,19,.55)" stroke-width="1.4" fill="none">
+              <path d="M-34.7,-100 L69.3,-40 M-69.3,-80 L34.7,-20 M34.7,-100 L-69.3,-40 M69.3,-80 L-34.7,-20"/>
+              <path d="M-104,-20 L0,40 M-104,20 L0,80 M-69.3,-40 L-69.3,80 M-34.7,-20 L-34.7,100"/>
+              <path d="M104,-20 L0,40 M104,20 L0,80 M69.3,-40 L69.3,80 M34.7,-20 L34.7,100"/>
+            </g>
+            <g stroke="rgba(255,255,255,.55)" stroke-width="1.6" fill="none">
+              <polygon points="0,-120 104,-60 104,60 0,120 -104,60 -104,-60"/>
+              <path d="M-104,-60 L0,0 L104,-60 M0,0 L0,120"/>
+            </g>
+          </g>
+        </svg>
+        <div class="lp-float lp-float-a"><span>Roll-up</span><strong>Month → Quarter</strong></div>
+        <div class="lp-float lp-float-b"><span>Integrity</span><strong>Totals reconcile ✓</strong></div>
+      </div>
+    </section>
+
+    <section class="lp-strip" aria-label="Guarantees">
+      <div><strong>Penny-exact</strong><span>Money is summed as decimals, never floats</span></div>
+      <div><strong>Read-only raw data</strong><span>The uploaded file is never modified</span></div>
+      <div><strong>SQL you can inspect</strong><span>Every cube value shows the query behind it</span></div>
+      <div><strong>One warehouse per dataset</strong><span>Isolated, versioned DuckDB files</span></div>
+    </section>
+
+    <section class="lp-section" id="features">
+      <h2>Everything in one workspace</h2>
+      <p class="lp-section-lead">Six views share the dataset you pick. Each one says what it needs and explains itself when a dataset can't support it.</p>
+      <div class="lp-grid">
+        <a class="lp-card" href="/dashboard#eda">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
+          <h3>Overview &amp; EDA</h3>
+          <p>Revenue, orders, top products, regions, seasonality and Pareto spend concentration.</p>
+        </a>
+        <a class="lp-card" href="/dashboard#audit">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg></span>
+          <h3>Data quality audit</h3>
+          <p>Records read, rejected, cleaned and loaded, with the reason for every row that didn't make it.</p>
+        </a>
+        <a class="lp-card" href="/dashboard#rfm">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <h3>Customer segments</h3>
+          <p>Recency, frequency and monetary value clustered with K-Means into actionable groups.</p>
+        </a>
+        <a class="lp-card" href="/dashboard#ml">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a4 4 0 0 1 4 4v1a4 4 0 0 1 4 4v1a4 4 0 0 1-2 3.46V18a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-2.54A4 4 0 0 1 4 12v-1a4 4 0 0 1 4-4V6a4 4 0 0 1 4-4Z"/><path d="M12 2v20"/></svg></span>
+          <h3>Repeat purchase ML</h3>
+          <p>Predicts who buys again in 30 days from history before a cutoff, scored against a baseline.</p>
+        </a>
+        <a class="lp-card" href="/dashboard#basket">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg></span>
+          <h3>Market basket</h3>
+          <p>Apriori association rules and a cross-sell recommender, mined at the thresholds you set.</p>
+        </a>
+        <a class="lp-card lp-card-feature" href="/dashboard#olap">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></span>
+          <h3>3D OLAP cube</h3>
+          <p>Roll up, drill down, slice, dice and pivot time × geography × product, with CUBE totals and live integrity checks.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="lp-section" id="how">
+      <h2>How it works</h2>
+      <ol class="lp-steps">
+        <li><span>1</span><div><h3>Upload</h3><p>Drop a CSV (comma, semicolon, tab or pipe). It's streamed to the server and kept unchanged.</p></div></li>
+        <li><span>2</span><div><h3>Map</h3><p>Confirm which columns are the invoice, product, quantity, price, date and customer.</p></div></li>
+        <li><span>3</span><div><h3>Load</h3><p>Rows are validated, optionally cleaned and loaded into a star schema that must pass verification.</p></div></li>
+        <li><span>4</span><div><h3>Analyse</h3><p>Every view reads that warehouse. Switch datasets from the menu at any time.</p></div></li>
+      </ol>
+      <div class="lp-final">
+        <h2>Ready when your data is.</h2>
+        <a class="btn btn-primary btn-lg" href="/dashboard">Open the workspace</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer lp-footer">Smart Retail Intelligence Engine · Data Mining &amp; Warehousing</footer>
+
+  <script>
+    // Optional live hint: how many datasets are ready. The page works without it.
+    fetch('/api/health').then(r => r.ok ? r.json() : null).then(h => {
+      const el = document.getElementById('lp-status');
+      const n = h && h.ingestion ? h.ingestion.datasets_ready : null;
+      if (el && n !== null) el.textContent = n ? `${n} dataset${n === 1 ? '' : 's'} ready to explore` : 'No datasets yet. Upload one to begin.';
+    }).catch(() => {});
+  </script>
+</body>
+</html>

@@ -91,7 +91,7 @@ def run_migration(request: MigrationRunRequest):
     if not migration_file.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Migration file not found at {migration_file}",
+            detail="The star-schema migration file is missing from this installation.",
         )
 
     sql = migration_file.read_text(encoding="utf-8")
@@ -261,7 +261,7 @@ def preview_etl(
             },
         }
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Preview failed: {exc}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Preview failed: {type(exc).__name__}.")
 
 
 @router.post(

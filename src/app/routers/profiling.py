@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import io
 import json
+import logging
+import zipfile
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from src.config import settings
 from src.app.schemas.dataset_schemas import DatasetProfileResponse
@@ -31,7 +34,10 @@ profiler = DatasetProfiler()
 
 # In-memory analysis: keep uploads to these endpoints small.
 PROFILE_UPLOAD_LIMIT = 64 * 1024 * 1024
+# An .xlsx is a zip: cap the decompressed size so a small zip bomb cannot exhaust memory.
+XLSX_MAX_UNCOMPRESSED = 256 * 1024 * 1024
 ALLOWED = (".csv", ".xlsx", ".xls")
+logger = logging.getLogger(__name__)
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -46,6 +52,13 @@ async def _read_upload(file: UploadFile) -> bytes:
         raise HTTPException(status_code=413, detail="File too large for in-memory profiling (limit 64 MB).")
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
+    if ext == ".xlsx":
+        try:
+            total = sum(i.file_size for i in zipfile.ZipFile(io.BytesIO(content)).infolist())
+        except zipfile.BadZipFile:
+            raise HTTPException(status_code=400, detail="The .xlsx file is not a valid workbook.")
+        if total > XLSX_MAX_UNCOMPRESSED:
+            raise HTTPException(status_code=413, detail="The workbook expands beyond the 256 MB profiling limit.")
     return content
 
 
@@ -58,7 +71,8 @@ async def profile_uploaded_dataset(
 ):
     content = await _read_upload(file)
     try:
-        return profiler.profile_dataset(
+        return await run_in_threadpool(
+            profiler.profile_dataset,
             source=io.BytesIO(content),
             sheet_name=sheet_name,
             sample_size=sample_size,
@@ -86,11 +100,13 @@ async def inspect_uploaded_dataset(
 ):
     content = await _read_upload(file)
     try:
-        df, _meta = DatasetLoader.load_data(
+        df, _meta = await run_in_threadpool(
+            DatasetLoader.load_data,
             source=io.BytesIO(content), sheet_name=sheet_name, sample_size=sample_size, filename=file.filename,
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to inspect uploaded file: {exc}")
+        logger.exception("Inspect failed")
+        raise HTTPException(status_code=400, detail=f"Failed to inspect uploaded file: {type(exc).__name__}.")
 
     roles = ColumnRoleDetector.infer_column_roles(df)
     missing_stats = {
@@ -123,9 +139,11 @@ async def assess_dataset_feasibility(
 ):
     content = await _read_upload(file)
     try:
-        df, _meta = DatasetLoader.load_data(source=io.BytesIO(content), sheet_name=sheet_name, filename=file.filename)
+        df, _meta = await run_in_threadpool(
+            DatasetLoader.load_data, source=io.BytesIO(content), sheet_name=sheet_name, filename=file.filename)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}")
+        logger.exception("Feasibility parse failed")
+        raise HTTPException(status_code=400, detail=f"Failed to parse file: {type(exc).__name__}.")
 
     schema_info = profiler.schema_detector.detect_schema(list(df.columns))
     quality_metrics = profiler._calculate_retail_metrics(df, schema_info["mapped_columns"])

@@ -123,11 +123,15 @@ function activateTab(paneId) {
     b.tabIndex = on ? 0 : -1;
   });
   $$('.tab-pane').forEach(p => p.classList.toggle('active', p.id === paneId));
+  try { history.replaceState(null, '', '#' + paneId.replace('pane-', '')); } catch (_) { /* file:// or sandboxed */ }
   if (window.OlapApp) OlapApp.setVisible(paneId === 'pane-olap');
 }
 
 function initTabs() {
   const tabs = [...$$('.tab-btn')];
+  // Deep links from the landing page: /dashboard#olap opens the cube tab.
+  const wanted = 'pane-' + (location.hash || '').slice(1);
+  if (tabs.some(t => t.dataset.tab === wanted)) activateTab(wanted);
   tabs.forEach(btn => {
     btn.addEventListener('click', () => activateTab(btn.dataset.tab));
   });
@@ -135,7 +139,7 @@ function initTabs() {
   const list = $('.tabs-inner');
   if (list) list.addEventListener('keydown', (e) => {
     const i = tabs.indexOf(document.activeElement);
-    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
     if (i < 0 || next === undefined) return;
     e.preventDefault();
     const tab = tabs[(next + tabs.length) % tabs.length];

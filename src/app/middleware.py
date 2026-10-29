@@ -87,3 +87,28 @@ class BodySizeLimitMiddleware:
             "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
         })
         await send({"type": "http.response.body", "body": body})
+
+
+class OriginCheckMiddleware:
+    """Reject state-changing requests sent by a page on another origin (CSRF).
+
+    CORS does not stop "simple" cross-site POSTs (form or text/plain bodies), so a
+    non-GET/HEAD/OPTIONS request that carries an Origin header must come from the app's
+    own host or an allowed origin. Requests without Origin (curl, scripts, tests) pass.
+    """
+
+    SAFE = {"GET", "HEAD", "OPTIONS"}
+
+    def __init__(self, app, allowed_origins: Iterable[str]) -> None:
+        self.app = app
+        self.allowed = {o.rstrip("/").lower() for o in allowed_origins}
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method", "GET") not in self.SAFE:
+            headers = dict(scope.get("headers") or [])
+            origin = headers.get(b"origin", b"").decode("latin-1").rstrip("/").lower()
+            host = headers.get(b"host", b"").decode("latin-1").lower()
+            if origin and origin.split("://", 1)[-1] != host and origin not in self.allowed:
+                await BodySizeLimitMiddleware._reject(send, 403, "Cross-origin request rejected.", "forbidden_origin")
+                return
+        await self.app(scope, receive, send)

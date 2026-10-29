@@ -238,7 +238,7 @@ async def scenario(cdp: CDP, base: str, work: Path, checks: Checks, run_sample: 
         return await cdp.js("ingest.datasetId"), preview_rows
 
     # 1. Empty state: nothing is loaded implicitly.
-    await cdp.navigate(f"{base}/")
+    await cdp.navigate(f"{base}/dashboard")
     await ui_ready()
     checks.ok("no-dataset banner shown on first visit", await cdp.js(f"{VIS}('#no-dataset-banner')"))
     checks.ok("KPIs empty without a dataset", await cdp.js(f"{TEXT}('#kpi-revenue')") == "—")

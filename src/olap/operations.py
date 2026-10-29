@@ -26,7 +26,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Annotated, Dict, List, Literal, Optional, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from src.config import settings
 
 from src.olap import hierarchy as H
 from src.olap.errors import (CapabilityUnavailable, InvalidOperation, MemberNotVisible,
@@ -62,6 +64,13 @@ class Dice(_Op):
     time: Tuple[MemberRef, ...] = ()
     geo: Tuple[MemberRef, ...] = ()
     product: Tuple[MemberRef, ...] = ()
+
+    @field_validator("time", "geo", "product")
+    @classmethod
+    def _unique(cls, members: Tuple[MemberRef, ...]) -> Tuple[MemberRef, ...]:
+        if len({m.id for m in members}) != len(members):
+            raise ValueError("Dice members must be unique.")
+        return members
 
 
 class ClearSelection(_Op):
@@ -103,9 +112,9 @@ class SetMeasure(_Op):
 
 class SetTopN(_Op):
     op: Literal["set_top_n"]
-    time: Optional[int] = None
-    geo: Optional[int] = None
-    product: Optional[int] = None
+    time: Optional[int] = Field(None, ge=1, le=settings.OLAP_MAX_TOP_N)
+    geo: Optional[int] = Field(None, ge=1, le=settings.OLAP_MAX_TOP_N)
+    product: Optional[int] = Field(None, ge=1, le=settings.OLAP_MAX_TOP_N)
 
 
 class SetView(_Op):
@@ -360,6 +369,13 @@ def _pivot(state: OlapState, op: Pivot) -> Transition:
 
 def apply_operation(state: OlapState, op, view: ViewIndex, initial: Optional[OlapState] = None) -> Transition:
     """Pure transition. ``view`` is the index of the view produced by ``state``."""
+    try:
+        return _apply(state, op, view, initial)
+    except ValidationError as exc:  # a new state that fails validation is a bad request, not a 500
+        raise InvalidOperation(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
+
+
+def _apply(state: OlapState, op, view: ViewIndex, initial: Optional[OlapState]) -> Transition:
     kind = op.op
     if kind == "rollup":
         return _rollup(state, op, view)
@@ -398,7 +414,7 @@ def apply_operation(state: OlapState, op, view: ViewIndex, initial: Optional[Ola
         new = state.model_copy(update={"measure": op.measure, "focus": _without_cell_focus(state)})
         return Transition(OlapState.model_validate(new.model_dump()), kind, f"Measure set to {op.measure}.")
     if kind == "set_top_n":
-        values = {axis: getattr(op, axis) or getattr(state.top_n, axis) for axis in H.AXES}
+        values = {axis: v if (v := getattr(op, axis)) is not None else getattr(state.top_n, axis) for axis in H.AXES}
         new = state.model_copy(update={"top_n": TopN(**values), "focus": _without_cell_focus(state)})
         return Transition(OlapState.model_validate(new.model_dump()), kind,
                           "Top-N set to " + ", ".join(f"{H.AXIS_TITLES[a]} {values[a]}" for a in H.AXES) + ".")

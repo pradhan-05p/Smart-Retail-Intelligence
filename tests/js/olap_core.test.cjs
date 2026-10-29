@@ -20,7 +20,12 @@ test('decimal strings are rounded exactly (half away from zero), never through f
   assert.equal(Core.roundDecimal('17374804.268000', 2), '17374804.27');
   assert.equal(Core.roundDecimal('0.004999', 2), '0.00');
   assert.equal(Core.roundDecimal('0.005', 2), '0.01');
-  assert.equal(Core.roundDecimal('-0.005', 2), '-0.01');
+  // floor(x*100 + 0.5): exact negative halves round toward +inf (DECISION.md money policy).
+  assert.equal(Core.roundDecimal('-0.005', 2), '0.00');
+  assert.equal(Core.roundDecimal('-1.005', 2), '-1.00');
+  assert.equal(Core.roundDecimal('-10.125', 2), '-10.12');
+  assert.equal(Core.roundDecimal('-2.675000', 2), '-2.67');
+  assert.equal(Core.roundDecimal('-2.675001', 2), '-2.68');
   assert.equal(Core.roundDecimal('-0.004', 2), '0.00');
   assert.equal(Core.roundDecimal('999.995', 2), '1000.00');
   assert.equal(Core.roundDecimal('1.015', 2), '1.02');           // a float would give 1.01

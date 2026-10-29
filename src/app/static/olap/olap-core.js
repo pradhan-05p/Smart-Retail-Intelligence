@@ -26,7 +26,8 @@
 
   // ── exact decimal formatting ────────────────────────────────────────────────
 
-  /** Round a decimal string to `dp` places, half away from zero, using string arithmetic only. */
+  /** Round a decimal string to `dp` places as floor(x * 10^dp + 0.5) (exact halves go up, so
+   *  -0.005 -> 0.00 and 0.005 -> 0.01), using string arithmetic only. */
   function roundDecimal(value, dp) {
     if (value === null || value === undefined || value === '') return null;
     let s = String(value).trim();
@@ -38,7 +39,9 @@
     if (fp.length <= dp) {
       fp = fp.padEnd(dp, '0');
     } else {
-      const roundUp = fp.charCodeAt(dp) - 48 >= 5;
+      const rest = fp.slice(dp);
+      // Magnitude rounds up from .5 for positives; negatives need strictly more than a half.
+      const roundUp = neg ? rest > '5' + '0'.repeat(rest.length - 1) : rest[0] >= '5';
       const digits = (ip + fp.slice(0, dp)).split('').map(Number);
       if (roundUp) {
         let i = digits.length - 1;

@@ -63,7 +63,25 @@ class EncodingInfo:
         }
 
 
+# File signatures that are never CSV text. "MZ" alone could start a real header,
+# so executables are matched on the full DOS stub prefix.
+_MAGIC = (
+    (b"\x89PNG", "a PNG image"), (b"GIF8", "a GIF image"), (b"\xff\xd8\xff", "a JPEG image"),
+    (b"%PDF", "a PDF document"), (b"\x7fELF", "an executable"), (b"MZ\x90\x00", "an executable"),
+    (b"\x1f\x8b", "a gzip archive"), (b"Rar!", "a RAR archive"), (b"7z\xbc\xaf", "a 7-Zip archive"),
+)
+
+
 def _reject_binary(head: bytes) -> None:
+    for magic, what in _MAGIC:
+        if head.startswith(magic):
+            raise InvalidUpload(f"This file is {what}, not CSV text.", code="binary_file",
+                                hint="Upload a CSV text file.")
+    sample = head[:8192]
+    controls = sum(1 for b in sample if b < 32 and b not in (0, 9, 10, 13))
+    if sample and controls / len(sample) > 0.05:
+        raise InvalidUpload("The file contains binary data and cannot be read as CSV text.",
+                            code="binary_file", hint="Upload a CSV text file.")
     if head.startswith(b"PK\x03\x04"):
         raise InvalidUpload(
             "This file is a ZIP archive (for example an .xlsx workbook), not CSV text.",

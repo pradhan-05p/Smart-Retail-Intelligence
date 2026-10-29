@@ -494,9 +494,9 @@ class IngestionService:
                                      progress_json=dict(live.progress))
         except IngestionCancelled:
             _remove_files(build, staging, spill)
-            self.registry.fail_version(dataset_id, version, "Cancelled by the user.", cancelled=True)
+            self.registry.fail_version(dataset_id, version, live.cancel_reason, cancelled=True)
             self.registry.update_job(job_id, status="cancelled", stage="cancelled", finished_at=utcnow(),
-                                     error="Cancelled by the user.")
+                                     error=live.cancel_reason)
         except NothingToLoad as exc:
             _remove_files(build, staging, spill)
             analysis = exc.analysis
