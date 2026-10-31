@@ -6,7 +6,7 @@
   <title>Smart Retail Intelligence</title>
   <meta name="description" content="Upload retail transactions and explore them through a per-dataset DuckDB warehouse: EDA, data-quality audit, RFM segments, repeat-purchase ML, market basket rules and a 3D OLAP cube.">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/styles.css?v=4">
+  <link rel="stylesheet" href="/static/styles.css?v=6">
 </head>
 <body class="landing">
 
@@ -45,16 +45,12 @@
 
       <div class="lp-hero-art" aria-hidden="true">
         <svg viewBox="0 0 320 300" class="lp-cube">
-          <defs>
-            <linearGradient id="lpTop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10b981"/></linearGradient>
-            <linearGradient id="lpLeft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#059669"/><stop offset="1" stop-color="#064e3b"/></linearGradient>
-            <linearGradient id="lpRight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6c065"/><stop offset="1" stop-color="#8a6510"/></linearGradient>
-          </defs>
           <g transform="translate(160 150)">
-            <!-- 3x3x3 cube drawn as an isometric grid -->
-            <polygon points="0,-120 104,-60 0,0 -104,-60" fill="url(#lpTop)" opacity=".95"/>
-            <polygon points="-104,-60 0,0 0,120 -104,60" fill="url(#lpLeft)"/>
-            <polygon points="104,-60 0,0 0,120 104,60" fill="url(#lpRight)" opacity=".92"/>
+            <!-- 3x3x3 cube as a flat isometric vector: one solid tone per face, hard offset shadow -->
+            <polygon points="0,-120 104,-60 104,60 0,120 -104,60 -104,-60" fill="#000" opacity=".45" transform="translate(10 12)"/>
+            <polygon points="0,-120 104,-60 0,0 -104,-60" fill="#34d399"/>
+            <polygon points="-104,-60 0,0 0,120 -104,60" fill="#047857"/>
+            <polygon points="104,-60 0,0 0,120 104,60" fill="#c9a03c"/>
             <g stroke="rgba(6,10,19,.55)" stroke-width="1.4" fill="none">
               <path d="M-34.7,-100 L69.3,-40 M-69.3,-80 L34.7,-20 M34.7,-100 L-69.3,-40 M69.3,-80 L-34.7,-20"/>
               <path d="M-104,-20 L0,40 M-104,20 L0,80 M-69.3,-40 L-69.3,80 M-34.7,-20 L-34.7,100"/>

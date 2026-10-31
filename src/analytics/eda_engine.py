@@ -375,7 +375,7 @@ class EDAEngine:
             rev = float(row.get("revenue", 0.0))
             ord_cnt = int(row.get("orders", row["record_lines"]))
             results.append({
-                "region": _key(row[geo_col]),
+                "region": str(row[geo_col]) if pd.notna(row[geo_col]) else "Unknown country",
                 "revenue": round(rev, 2),
                 "revenue_share_pct": round((rev / max(total_revenue, 1e-9)) * 100, 2),
                 "transactions": ord_cnt,

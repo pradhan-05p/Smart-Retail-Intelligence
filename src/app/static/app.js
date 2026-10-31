@@ -132,6 +132,10 @@ function initTabs() {
   // Deep links from the landing page: /dashboard#olap opens the cube tab.
   const wanted = 'pane-' + (location.hash || '').slice(1);
   if (tabs.some(t => t.dataset.tab === wanted)) activateTab(wanted);
+  window.addEventListener('hashchange', () => {
+    const pane = 'pane-' + (location.hash || '').slice(1);
+    if (tabs.some(t => t.dataset.tab === pane)) activateTab(pane);
+  });
   tabs.forEach(btn => {
     btn.addEventListener('click', () => activateTab(btn.dataset.tab));
   });
@@ -527,7 +531,7 @@ function renderTrends(rows) {
     return `<tr>
       <td><strong>${esc(r.period)}</strong></td>
       <td>${money(r.revenue)}</td>
-      <td>${share != null ? `<div class="progress" style="width:70px" title="${share}% of revenue"><div class="progress-fill" style="width:${Math.max(0, Math.min(share, 100))}%"></div></div> ${share}%` : '—'}</td>
+      <td>${share != null ? `<span class="share-cell" title="${share}% of revenue"><span class="progress"><span class="progress-fill" style="width:${Math.max(0, Math.min(share, 100))}%"></span></span>${share}%</span>` : '—'}</td>
       <td>${num(r.orders)}</td>
       <td>${gBadge}</td>
     </tr>`;
@@ -596,7 +600,7 @@ function renderCustDist(data) {
   const excl = Number(p.excluded_untracked_revenue || 0);
   el.innerHTML = `
     <div class="banner" style="margin-bottom:.6rem">
-      Pareto 80/20: Top 20% of customers → <strong>${p.revenue_share_by_top_20_pct ?? '—'}%</strong> of customer-attributed revenue
+      <span>Pareto 80/20: the top 20% of customers account for <strong>${p.revenue_share_by_top_20_pct ?? '—'}%</strong> of customer-attributed revenue</span>
     </div>
     ${excl ? `<p class="audit-note">Excludes ${money(excl)} from ${num(p.excluded_untracked_lines)} lines without a customer ID (analyzed: ${money(p.analyzed_revenue)}).</p>` : ''}
     <div class="row">
@@ -722,7 +726,7 @@ async function loadML() {
 
     el.innerHTML = `
       <div class="banner">
-        Temporal Split: Features up to <strong>${esc(w.cutoff_date)}</strong> · Forward ${esc(w.prediction_window_days)}-day repurchase rate: <strong>${esc(w.repurchase_rate_pct)}%</strong>
+        <span>Temporal split: features up to <strong>${esc(w.cutoff_date)}</strong> · forward ${esc(w.prediction_window_days)}-day repurchase rate: <strong>${esc(w.repurchase_rate_pct)}%</strong></span>
       </div>
 
       <div class="card">

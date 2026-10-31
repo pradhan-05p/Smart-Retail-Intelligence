@@ -196,7 +196,7 @@ def test_price_only_column_is_not_treated_as_revenue():
 
 
 def test_eda_sku_grouping_unknown_members_and_gap_growth():
-    """Products group by SKU, NULL members become 'Unknown' (shares add up), growth skips month gaps."""
+    """Products group by SKU, NULL members become 'Unknown' / 'Unknown country' (shares add up), growth skips month gaps."""
     df = pd.DataFrame({
         "invoice_no": ["1", "2", "3", "4"],
         "stock_code": ["A1", "A1", "B2", None],
@@ -217,7 +217,7 @@ def test_eda_sku_grouping_unknown_members_and_gap_growth():
     assert round(sum(p["revenue_share_pct"] for p in prods), 2) == 100.0
 
     geo = eng.get_geographic_insights()["geography_breakdown"]
-    assert any(g["region"] == "Unknown" and g["revenue"] == 20.0 for g in geo)
+    assert any(g["region"] == "Unknown country" and g["revenue"] == 20.0 for g in geo)
     assert round(sum(g["revenue_share_pct"] for g in geo), 2) == 100.0
 
     months = {m["period"]: m for m in eng.get_revenue_trends()["monthly_trends"]}

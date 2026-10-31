@@ -363,6 +363,28 @@ async def scenario(cdp: CDP, base: str, checks: Checks, steps: int):
     await ui_click(cdp, "#tab-olap")
     await asyncio.sleep(0.3)
     checks.ok("render loop stops when the cube tab is hidden", paused)
+
+    # 8. Full screen. Headless Chrome has no user activation here, so this usually exercises the overlay fallback.
+    before_w = await cdp.js("OlapApp.renderer().renderer.domElement.clientWidth")
+    await ui_click(cdp, "#olap-fullscreen")
+    await asyncio.sleep(0.5)
+    fs = await cdp.js("(() => ({w: OlapApp.renderer().renderer.domElement.clientWidth, iw: innerWidth,"
+                      " pressed: document.querySelector('#olap-fullscreen').getAttribute('aria-pressed')}))()")
+    checks.ok("full screen fills the window and resizes the canvas", abs(fs["w"] - fs["iw"]) <= 20 and fs["pressed"] == "true", str(fs))
+    await ui_click(cdp, "#olap-fullscreen")
+    await asyncio.sleep(0.5)
+    after_w = await cdp.js("OlapApp.renderer().renderer.domElement.clientWidth")
+    pressed = await cdp.js("document.querySelector('#olap-fullscreen').getAttribute('aria-pressed')")
+    checks.ok("leaving full screen restores the canvas", abs(after_w - before_w) <= 1 and pressed == "false", f"{before_w} -> {after_w}")
+
+    # 9. Deep link: /dashboard#olap opens the cube tab and the renderer is live.
+    await cdp.navigate("about:blank")
+    await cdp.navigate(f"{base}/dashboard#olap")
+    await cdp.wait_for("typeof OlapApp !== 'undefined' && OlapApp.debugSnapshot().store && OlapApp.debugSnapshot().store.status === 'ready'", "deep-linked cube", 60)
+    await settle(cdp)
+    deep = await cdp.js("({tab: document.querySelector('#tab-olap').getAttribute('aria-selected'), visible: OlapApp.renderer().visible,"
+                        " solid: OlapApp.debugSnapshot().renderer.counts.solid})")
+    checks.ok("deep link #olap opens a live cube", deep["tab"] == "true" and deep["visible"] is True and deep["solid"] > 0, str(deep))
     checks.ok("no uncaught JavaScript exceptions", not cdp.exceptions, "; ".join(cdp.exceptions)[:500])
     checks.ok("no console errors", not cdp.console_errors, "; ".join(cdp.console_errors)[:500])
 

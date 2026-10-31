@@ -86,6 +86,7 @@
       els.fallback.hidden = false;
       els.fallback.textContent = '3D view unavailable: WebGL could not be initialised in this browser. The table and diagnostics show the same results.';
     }
+    renderer.setVisible(visible);
 
     store = root.OlapStore.createStore({
       api: deps.apiBase,
@@ -105,6 +106,7 @@
     els.redo.addEventListener('click', () => store.redo());
     els.reset.addEventListener('click', () => store.dispatch({ op: 'reset' }));
     els.resetView.addEventListener('click', () => renderer.fitView());
+    initFullscreen();
     els.clearFocus.addEventListener('click', () => store.dispatch({ op: 'clear_focus' }));
     els.measure.addEventListener('change', () => store.dispatch({ op: 'set_measure', measure: els.measure.value }));
     els.size.addEventListener('change', () => store.dispatch({ op: 'set_view', height_mode: els.size.value }));
@@ -123,6 +125,36 @@
       if (s.state && s.state.focus) { e.preventDefault(); store.dispatch({ op: 'clear_focus' }); }
     });
     renderEmpty();
+  }
+
+  // Full screen for the cube card. Uses the Fullscreen API; where that is missing or refused
+  // (no user activation, iOS Safari), the card becomes a fixed overlay instead.
+  function initFullscreen() {
+    const btn = $('#olap-fullscreen');
+    const card = els.viewport.closest('.olap-viewport-card');
+    if (!btn || !card) return;
+    const isOn = () => document.fullscreenElement === card || card.classList.contains('is-fullscreen');
+    const sync = () => {
+      const on = isOn();
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '✕ Exit full screen' : '⛶ Full screen';
+      document.body.classList.toggle('olap-fs-lock', card.classList.contains('is-fullscreen'));
+      renderer.resize();
+    };
+    const overlay = (on) => { card.classList.toggle('is-fullscreen', on); sync(); };
+    btn.addEventListener('click', () => {
+      if (isOn()) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else overlay(false);
+      } else if (card.requestFullscreen) {
+        card.requestFullscreen().catch(() => overlay(true));
+      } else {
+        overlay(true);
+      }
+      els.viewport.focus();
+    });
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && card.classList.contains('is-fullscreen')) overlay(false); });
   }
 
   function applyTopN() {
